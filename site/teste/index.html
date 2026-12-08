@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Site-hóspede de teste | PIVA Agenda</title>
+<link rel="stylesheet" href="teste.css?v=1"><script src="teste.js?v=1" defer></script>
+</head>
+<body>
+<header>
+  <p>Site-hóspede de teste</p>
+  <form id="opcoes">
+    <label>Empresa <select name="empresa"><option value="dominari">dominari</option><option value="delicatto">delicatto</option><option value="teste-suspensa">teste-suspensa</option><option value="nao-existe">nao-existe</option></select></label>
+    <label>Tema <select name="tema"><option value="noite">noite</option><option value="claro">claro</option><option value="rosa">rosa</option></select></label>
+    <label>Módulo <select name="ativo"><option value="1">ativo: true</option><option value="0">ativo: false</option></select></label>
+    <label>Falha <select name="falha"><option value="">nenhuma</option><option value="script">script não carrega</option><option value="lento">sem resposta em 8 s</option></select></label>
+  </form>
+</header>
+<main>
+  <h1 id="nome">Serviços e valores</h1>
+  <p id="estado" role="status">Carregando…</p>
+  <ul id="servicos"></ul>
+  <button id="agendar" type="button">Agendar</button>
+  <a id="whats" href="#whats">Dúvidas pelo WhatsApp (fictício)</a>
+  <h2>Eventos recebidos</h2>
+  <ol id="eventos"></ol>
+</main>
+</body>
+</html>

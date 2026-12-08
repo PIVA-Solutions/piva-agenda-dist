@@ -1,0 +1,19 @@
+/* Páginas próprias da PIVA Agenda (painel, link da cliente, privacidade, teste) */
+:root {
+  --pa-fundo: #ffffff; --pa-superficie: #f3f5f7; --pa-texto: #16202c; --pa-suave: #4b5a6a; --pa-destaque: #14507a; --pa-destaque-texto: #ffffff;
+  --pa-borda: #cfd7df; --pa-raio: 12px; --pa-fonte-titulo: system-ui, -apple-system, "Segoe UI", sans-serif; --pa-fonte-texto: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+[hidden] { display: none !important; }
+body { background: var(--pa-fundo); color: var(--pa-texto); font: 400 16px/1.55 var(--pa-fonte-texto); -webkit-text-size-adjust: 100%; }
+h1, h2, h3 { font-family: var(--pa-fonte-titulo); line-height: 1.2; text-wrap: balance; }
+a { color: var(--pa-destaque); }
+button, input, select { font: inherit; color: inherit; }
+button, select, summary { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--pa-destaque); outline-offset: 2px; }
+.faixa-demo { padding: 8px 16px; background: var(--pa-texto); color: var(--pa-fundo); font-size: 14px; font-weight: 600; text-align: center; }
+.botao { min-height: 48px; padding: 10px 20px; border: 1px solid var(--pa-destaque); border-radius: var(--pa-raio); background: var(--pa-destaque); color: var(--pa-destaque-texto); font-weight: 600; }
+.botao.leve { border-color: var(--pa-borda); background: none; color: inherit; }
+.botao:disabled { opacity: .6; cursor: default; }
+.estreita { max-width: 560px; margin: 0 auto; padding: 32px 20px 64px; }

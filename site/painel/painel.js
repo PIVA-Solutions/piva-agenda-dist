@@ -1,0 +1,276 @@
+/* Painel da PIVA Agenda. O acesso é conferido no banco a cada chamada; esta tela não guarda dados de clientes. */
+(function () {
+  "use strict";
+  var URL_API = "https://iqhbzfcpcrusrcoeeopn.supabase.co", CHAVE = "sb_publishable_Y4Bn5NwQBDB1Oz6M637G5Q_JQxMZdIN", GUARDA = "piva-agenda-painel";
+  var DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"], ORIGENS = { site: "pelo site", painel: "pelo painel", whatsapp: "pelo WhatsApp" };
+  var ERROS = {
+    nome: "Escreva o nome.", telefone: "Confira o telefone, com DDD.", email: "Confira o e-mail, ou deixe em branco.", horario_ocupado: "Esse horário já está ocupado ou bloqueado. Nada foi mudado.",
+    horario_invalido: "Confira o dia e os horários.", tem_agendamento: "Já existe cliente nesse período. Remarque ou cancele antes.", sem_profissional: "Esse profissional não faz todos os serviços.",
+    servicos_invalidos: "Escolha ao menos um serviço ativo e com duração.", nao_encontrado: "Esse horário já foi cancelado ou mudou.", dados_invalidos: "Confira os campos preenchidos."
+  };
+  var $ = function (s, r) { return (r || document).querySelector(s); }, tela = $("[data-tela]");
+  var sessao = null, renovando = null, empresa = "", d = null, aba = "agenda", filtro = "", dia = "", mes = "", vez = 0, serie = 0;
+  try { sessao = JSON.parse(localStorage.getItem(GUARDA)); } catch (e) { /* sem armazenamento: pede a senha a cada visita */ }
+
+  function el(tag, attrs) {
+    var n = document.createElement(tag), a = attrs || {};
+    [].slice.call(arguments, 2).forEach(function por(c) { if (Array.isArray(c)) c.forEach(por); else if (c != null && c !== false && c !== "") n.append(c); });
+    Object.keys(a).forEach(function (k) { if (a[k] == null || a[k] === false) return; if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), a[k]); else n.setAttribute(k, a[k] === true ? "" : a[k]); });
+    return n;
+  }
+  function fuso() { return d ? d.fuso : "America/Sao_Paulo"; }
+  function formato(o, q) { o.timeZone = fuso(); return new Intl.DateTimeFormat("pt-BR", o).format(new Date(q)); }
+  function hora(q) { return formato({ hour: "2-digit", minute: "2-digit" }, q); }
+  function diaDe(q) { return new Intl.DateTimeFormat("en-CA", { timeZone: fuso(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(q)); }
+  function hoje() { return diaDe(Date.now()); }
+  function maiuscula(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  function civil(o, x) { o.timeZone = "UTC"; return maiuscula(new Intl.DateTimeFormat("pt-BR", o).format(new Date(x + "T12:00:00Z"))); }
+  function nomeDia(x) { return civil({ weekday: "long", day: "numeric", month: "long" }, x); }
+  function diasDoMes(m) { return new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate(); }
+  function reais(v) { return v == null ? "sob consulta" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v); }
+  function codigo(t) { return t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
+  function recado(t) { $("[data-recado]").textContent = t || ""; }
+  function dona() { return d.papel === "dona"; }
+
+  /* ---------- Acesso ---------- */
+  function guardar(s) {
+    sessao = s && { acesso: s.access_token, renovar: s.refresh_token, ate: Date.now() + (s.expires_in - 60) * 1000 };
+    try { if (sessao) localStorage.setItem(GUARDA, JSON.stringify(sessao)); else localStorage.removeItem(GUARDA); } catch (e) { /* idem */ }
+  }
+  function falha(nome, r) { return Object.assign(new Error(nome), { status: r.status }); }
+  function token(tipo, corpo) {
+    return fetch(URL_API + "/auth/v1/token?grant_type=" + tipo, { method: "POST", headers: { apikey: CHAVE, "Content-Type": "application/json" }, body: JSON.stringify(corpo) })
+      .then(function (r) { if (!r.ok) throw falha("acesso", r); return r.json(); }).then(guardar);
+  }
+  function emDia() {
+    if (!sessao) return Promise.reject(falha("acesso", { status: 401 }));
+    if (Date.now() < sessao.ate) return Promise.resolve();
+    renovando = renovando || token("refresh_token", { refresh_token: sessao.renovar }).finally(function () { renovando = null; });
+    return renovando;
+  }
+  function rpc(nome, corpo) {
+    return emDia().then(function () { return fetch(URL_API + "/rest/v1/rpc/pa_painel_" + nome, { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}) }); })
+      .then(function (r) { if (!r.ok) throw falha("rpc", r); return r.json(); });
+  }
+  function dentro(sim) {
+    $("#entrar").hidden = sim; $("[data-dentro]").hidden = !sim; $("[data-sair]").hidden = !sim;
+    if (sim) return;
+    d = null; tela.replaceChildren(); $("[data-abas]").replaceChildren();
+    $("[data-seletor]").hidden = $("[data-demo]").hidden = $("[data-suspensa]").hidden = true; $("[data-nome]").hidden = false; $("[data-nome]").textContent = "PIVA Agenda";
+  }
+  function sair(t) { vez++; guardar(null); dentro(false); $("#entrar .erro").textContent = t || ""; }
+  function problema(e) {
+    if (e.status === 401 || (e.status === 400 && e.message === "acesso")) return sair("Entre de novo para continuar.");
+    recado(e.status === 403 ? "Seu acesso não permite essa ação." : "Não foi possível falar com a agenda. Verifique a internet e tente de novo.");
+  }
+  $("#entrar").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var f = ev.target, b = $("button", f), erro = $(".erro", f), c = f.elements;
+    erro.textContent = c.email.value && c.senha.value ? "" : "Preencha o e-mail e a senha.";
+    if (erro.textContent) return;
+    b.disabled = true;
+    token("password", { email: c.email.value.trim(), password: c.senha.value }).then(function () { f.reset(); return entrar(); })
+      .catch(function (e) { erro.textContent = e.status === 400 ? "E-mail ou senha não conferem." : e.status === 429 ? "Muitas tentativas. Espere alguns minutos." : "Não foi possível entrar agora. Tente de novo."; }).finally(function () { b.disabled = false; });
+  });
+  $("[data-sair]").addEventListener("click", function () {
+    if (sessao) fetch(URL_API + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso } }).catch(function () { /* a sessão local já foi apagada */ });
+    sair();
+  });
+  function zerar() { d = null; filtro = ""; aba = "agenda"; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
+  function entrar() {
+    dentro(true); recado("Carregando…");
+    return rpc("empresas").then(function (lista) {
+      if (!lista.length) return sair("Este usuário ainda não está ligado a nenhuma empresa.");
+      var s = $("[data-empresa]"); s.replaceChildren.apply(s, lista.map(function (e) { return el("option", { value: e.slug }, e.nome); }));
+      if (!lista.some(function (e) { return e.slug === empresa; })) empresa = lista[0].slug;
+      s.value = empresa; $("[data-seletor]").hidden = lista.length < 2; $("[data-nome]").hidden = lista.length > 1;
+      zerar(); return carregar();
+    }).catch(problema);
+  }
+  $("[data-empresa]").addEventListener("change", function () { empresa = this.value; zerar(); carregar(); });
+
+  function carregar(texto) {
+    var n = ++vez; recado(texto || "Carregando…");
+    return rpc("agenda", { p_empresa: empresa, p_de: mes + "-01", p_dias: diasDoMes(mes) }).then(function (r) {
+      if (n !== vez) return;
+      d = r; if (!dona()) aba = "agenda";
+      $("[data-nome]").textContent = r.nome; $("[data-demo]").hidden = r.ambiente === "producao"; $("[data-suspensa]").hidden = r.status === "ativo";
+      desenhar(); recado(texto);
+    }).catch(function (e) { if (n === vez) problema(e); });
+  }
+  // Envia, mostra o erro no próprio formulário ou recarrega
+  function enviar(f, nome, corpo, sucesso, depois) {
+    var b = $("button[type=submit]", f), erro = $(".erro", f); b.disabled = true; erro.textContent = "";
+    rpc(nome, Object.assign({ p_empresa: empresa }, corpo)).then(function (r) {
+      if (!r.ok) { erro.textContent = ERROS[r.erro] || "Não foi possível salvar."; return; }
+      if (depois) depois();
+      return carregar(sucesso);
+    }).catch(function (e) { erro.textContent = e.status === 400 ? ERROS.dados_invalidos : "Não foi salvo."; if (e.status !== 400 || e.message === "acesso") problema(e); }).finally(function () { b.disabled = false; });
+  }
+  function form(aoEnviar, texto) {
+    return el("form", { novalidate: true, onsubmit: function (e) { e.preventDefault(); aoEnviar(this, this.elements); } }, [].slice.call(arguments, 2), el("p", { class: "erro", role: "alert" }), el("button", { class: "botao", type: "submit" }, texto));
+  }
+  function campo(rotulo, nome, attrs, nota) { var id = "c" + (++serie); return el("div", { class: "campo" }, el("label", { for: id }, rotulo, nota && el("small", null, " " + nota)), el("input", Object.assign({ id: id, name: nome, type: "text", autocomplete: "off" }, attrs))); }
+  function escolha(rotulo, nome, opcoes, valor, aoMudar) {
+    var id = "c" + (++serie), s = el("select", { id: id, name: nome, onchange: aoMudar }, opcoes.map(function (o) { return el("option", { value: o[0] }, o[1]); }));
+    if (valor != null) s.value = valor;
+    return el("div", { class: "campo" }, el("label", { for: id }, rotulo), s);
+  }
+  function ativos() { return d.profissionais.filter(function (p) { return p.ativo; }).map(function (p) { return [p.codigo, p.nome]; }); }
+
+  /* ---------- Telas ---------- */
+  function desenhar() {
+    var abas = [["agenda", "Agenda"]].concat(dona() ? [["servicos", "Serviços"], ["expediente", "Expediente"], ["equipe", "Equipe"]] : []), nav = $("[data-abas]");
+    nav.hidden = abas.length < 2;
+    nav.replaceChildren.apply(nav, abas.map(function (a) { return el("button", { type: "button", "aria-current": a[0] === aba ? "page" : null, onclick: function () { aba = a[0]; recado(); desenhar(); $("[aria-current]").focus(); } }, a[1]); }));
+    tela.replaceChildren.apply(tela, [].concat(TELAS[aba]()).filter(Boolean));
+  }
+  function daVista(x) { return !filtro || x.profissional_codigo === filtro; }
+  function marcadas(x) { return d.agendamentos.filter(function (g) { return g.status === "agendado" && daVista(g) && diaDe(g.inicio) === x; }).length; }
+  function quantos(n) { return n === 1 ? "1 horário marcado" : n + " horários marcados"; }
+  function verMes(k, alvo) {
+    return function () {
+      mes = k ? new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7) - 1 + k, 1)).toISOString().slice(0, 7) : hoje().slice(0, 7);
+      dia = mes === hoje().slice(0, 7) ? hoje() : mes + "-01";
+      carregar().then(function () { var b = $(alvo); if (b) b.focus(); });
+    };
+  }
+
+  var TELAS = {
+    agenda: function () {
+      var caixas = [], agora = hoje(), i, n, vazios = new Date(mes + "-01T12:00:00Z").getUTCDay(), total = marcadas(dia);
+      for (i = 0; i < vazios; i++) caixas.push(el("span"));
+      for (n = 1; n <= diasDoMes(mes); n++) (function (x, rotulo) {
+        var q = marcadas(x);
+        caixas.push(el("button", { type: "button", "data-dia": x, class: [q && "tem", x === agora && "hoje", x < agora && "passou"].filter(Boolean).join(" "), "aria-pressed": String(x === dia), "aria-label": nomeDia(x) + (q ? ", " + quantos(q) : ""),
+          onclick: function () { dia = x; desenhar(); $("[data-dia='" + x + "']").focus({ preventScroll: true }); $("[data-lista]").scrollIntoView({ block: "nearest" }); } }, el("span", null, rotulo)));
+      })(mes + "-" + String(n).padStart(2, "0"), String(n));
+      var itens = d.agendamentos.filter(function (g) { return daVista(g) && diaDe(g.inicio) === dia; }).map(function (g) { return [g.inicio, cartao(g)]; })
+        .concat(d.bloqueios.filter(function (b) { return daVista(b) && diaDe(b.inicio) <= dia && diaDe(new Date(b.fim) - 1) >= dia; }).map(function (b) { return [b.inicio, cartaoBloqueio(b)]; }))
+        .sort(function (a, b) { return new Date(a[0]) - new Date(b[0]); });
+      return [
+        d.profissionais.length > 1 && el("div", { class: "filtro" }, escolha("Agenda de", "filtro", [["", "Toda a equipe"]].concat(d.profissionais.map(function (p) { return [p.codigo, p.nome]; })), filtro, function () { filtro = this.value; desenhar(); $("[name=filtro]").focus(); })),
+        el("div", { class: "agenda" },
+          el("section", { "aria-label": "Calendário" },
+            el("div", { class: "mes" }, el("button", { type: "button", "data-m": "a", "aria-label": "Mês anterior", onclick: verMes(-1, "[data-m=a]") }, "‹"), el("h2", null, civil({ month: "long", year: "numeric" }, mes + "-01")), el("button", { type: "button", "data-m": "p", "aria-label": "Próximo mês", onclick: verMes(1, "[data-m=p]") }, "›")),
+            el("div", { class: "cal semana", "aria-hidden": "true" }, ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"].map(function (s) { return el("span", null, s); })), el("div", { class: "cal" }, caixas),
+            el("button", { type: "button", class: "texto", "data-hoje": true, onclick: verMes(0, "[data-hoje]") }, "Ir para hoje")),
+          el("section", { "data-lista": true, "aria-live": "polite" }, el("h2", null, dia === agora ? "Hoje, " + nomeDia(dia).toLowerCase() : nomeDia(dia)), el("p", null, total ? quantos(total) + "." : "Nenhum horário marcado."), itens.map(function (x) { return x[1]; }))),
+        el("div", { class: "grupo" },
+          el("details", { class: "novo" }, el("summary", null, "+ Marcar um horário"), novoHorario()),
+          el("details", { class: "novo" }, el("summary", null, "+ Bloquear um período"), form(function (f, c) {
+            enviar(f, "bloquear", { p_profissional: c.prof.value, p_inicio: c.de.value + "T" + c.das.value, p_fim: c.ate.value + "T" + c.as.value, p_motivo: c.motivo.value }, "Período bloqueado.");
+          }, "Bloquear", el("p", null, "Para férias, folga, almoço ou compromisso. Ninguém agenda nesse período."), escolha("Profissional", "prof", ativos(), filtro || null),
+            el("div", { class: "linha" }, campo("Do dia", "de", { type: "date", value: dia }), campo("Das", "das", { type: "time", value: "09:00" }), campo("Até o dia", "ate", { type: "date", value: dia }), campo("Às", "as", { type: "time", value: "10:00" })),
+            campo("Motivo", "motivo", { maxlength: "120" }, "(opcional, só a equipe vê)"))))
+      ];
+    },
+    servicos: function () {
+      var grupos = d.servicos.map(function (s) { return s.categoria; }).filter(function (c, i, t) { return t.indexOf(c) === i; });
+      return [el("p", null, "Aqui é a fonte oficial: o site mostra estes nomes, preços e durações."), el("details", { class: "novo" }, el("summary", null, "+ Novo serviço"), formServico(null))].concat(grupos.map(function (g) {
+        return el("section", { class: "grupo" }, el("h2", null, g || "Sem categoria"), d.servicos.filter(function (s) { return s.categoria === g; }).map(function (s) {
+          var fora = !s.ativo ? "Desligado" : !s.duracao_min ? "Sem duração: não aparece no site" : !s.profissionais.length ? "Sem profissional: não aparece no site" : "";
+          return el("details", { class: fora ? "inativo" : null, "data-servico": s.codigo, ontoggle: function () { if (this.open && !$("form", this)) this.append(formServico(s)); } },
+            el("summary", null, el("span", null, s.nome, el("small", null, fora || s.duracao_min + " min")), el("b", null, reais(s.preco))));
+        }));
+      }));
+    },
+    expediente: function () {
+      if (!d.profissionais.length) return el("p", null, "Cadastre alguém na aba Equipe.");
+      var p = d.profissionais.find(function (x) { return x.codigo === filtro; }) || d.profissionais[0];
+      return [
+        el("div", { class: "filtro" }, escolha("Profissional", "filtro", d.profissionais.map(function (x) { return [x.codigo, x.nome]; }), p.codigo, function () { filtro = this.value; desenhar(); $("[name=filtro]").focus(); })),
+        form(function (f, c) {
+          var turnos = [], ruim = "", x, n, i, z;
+          for (x = 0; x < 7; x++) for (n = 0; n < 2; n++) {
+            i = c[x + "-" + n + "-i"].value; z = c[x + "-" + n + "-f"].value;
+            if (!i && !z) continue;
+            if (!i || !z || z <= i) ruim = ruim || DIAS[x];
+            turnos.push({ dia: x, inicio: i, fim: z });
+          }
+          if (ruim) { $(".erro", f).textContent = ruim + ": confira o início e o fim do turno."; return; }
+          if (!turnos.length && !window.confirm("Sem nenhum turno, ninguém consegue agendar com " + p.nome + ". Salvar assim?")) return;
+          enviar(f, "salvar_expediente", { p_profissional: p.codigo, p_turnos: turnos }, "Expediente de " + p.nome + " salvo.");
+        }, "Salvar expediente", el("p", null, "Em branco = não atende. O segundo turno serve para quem faz pausa. Horários já marcados não mudam."),
+          [1, 2, 3, 4, 5, 6, 0].map(function (x) {
+            var t = p.expediente.filter(function (y) { return y.dia === x; });
+            return el("div", { class: "turno" }, el("b", null, DIAS[x]), [0, 1].map(function (n) {
+              return [["i", "inicio", "início"], ["f", "fim", "fim"]].map(function (k) { return el("input", { type: "time", name: x + "-" + n + "-" + k[0], value: t[n] ? t[n][k[1]] : null, "aria-label": DIAS[x] + ", " + (n + 1) + "º turno, " + k[2] }); });
+            }));
+          }))
+      ];
+    },
+    equipe: function () {
+      var r = d.regras;
+      function formProf(p) {
+        return form(function (f, c) {
+          var cod = p ? p.codigo : codigo(c.nome.value);
+          if (!p && d.profissionais.some(function (x) { return x.codigo === cod; })) { $(".erro", f).textContent = "Já existe alguém com esse nome."; return; }
+          enviar(f, "salvar_profissional", { p_codigo: cod, p_nome: c.nome.value, p_ativo: c.ativo.checked }, p ? "Salvo." : "Cadastro feito. Agora defina o expediente e os serviços.");
+        }, "Salvar", campo("Nome", "nome", { value: p ? p.nome : null, maxlength: "80" }), el("div", { class: "marcas" }, el("label", null, el("input", { type: "checkbox", name: "ativo", checked: !p || p.ativo }), "Atende e aparece no site")));
+      }
+      return [el("h2", null, "Equipe")].concat(
+        d.profissionais.map(function (p) { return el("details", { class: p.ativo ? null : "inativo" }, el("summary", null, el("span", null, p.nome, !p.ativo && el("small", null, "Desligado"))), formProf(p)); }),
+        el("details", { class: "novo" }, el("summary", null, "+ Nova pessoa"), formProf(null)),
+        el("section", { class: "grupo" }, el("h2", null, "Regras do agendamento"), form(function (f, c) {
+          enviar(f, "salvar_regras", { p_antecedencia: Math.round(c.ant.value * 60), p_janela: +c.jan.value, p_passo: +c.passo.value, p_intervalo: +c.int.value, p_max_futuros: +c.max.value }, "Regras salvas.");
+        }, "Salvar regras", el("div", { class: "linha" },
+          campo("Antecedência mínima", "ant", { type: "number", min: "0", step: "0.5", value: String(r.antecedencia_min / 60) }, "(horas)"), campo("Dá para marcar até", "jan", { type: "number", min: "1", max: "180", value: r.janela_dias }, "(dias à frente)"),
+          escolha("Início a cada", "passo", [5, 10, 15, 20, 30, 60].map(function (n) { return [String(n), n + " min"]; }), String(r.passo_min)),
+          campo("Intervalo entre clientes", "int", { type: "number", min: "0", max: "240", value: String(r.intervalo_min) }, "(min)"), campo("Horários futuros por telefone", "max", { type: "number", min: "1", max: "50", value: r.max_futuros })))));
+    }
+  };
+
+  function cartao(g) {
+    var fora = g.status === "cancelado", caixa, corpo = el("div", null, el("strong", null, g.nome), el("p", null, g.itens.map(function (i) { return i.nome; }).join(", ")),
+      el("p", null, g.profissional + " · " + reais(g.valor) + (g.itens.some(function (i) { return i.preco == null; }) ? " + sob consulta" : "") + " · " + ORIGENS[g.origem]), g.email && el("p", null, g.email), fora && el("p", null, "Cancelado"));
+    if (!fora && new Date(g.fim) > Date.now()) corpo.append(el("div", { class: "acoes" },
+      // Em demonstração nada leva a número de terceiro
+      d.ambiente === "producao" ? el("a", { class: "texto", href: "https://wa.me/55" + g.telefone, target: "_blank", rel: "noopener noreferrer", "aria-label": "Abrir conversa com " + g.nome + " no WhatsApp" }, "WhatsApp") : el("p", null, g.telefone),
+      el("button", { type: "button", class: "texto", "aria-label": "Remarcar " + g.nome, onclick: function () {
+        var aberto = $("form", caixa); if (aberto) return aberto.remove();
+        caixa.append(form(function (f, c) {
+          enviar(f, "remarcar", { p_id: g.id, p_profissional: c.prof.value, p_inicio: c.dia.value + "T" + c.hora.value }, "Horário de " + g.nome + " remarcado.", function () { if (c.dia.value.slice(0, 7) === mes) dia = c.dia.value; });
+        }, "Remarcar", el("div", { class: "linha" }, escolha("Profissional", "prof", ativos(), g.profissional_codigo), campo("Dia", "dia", { type: "date", value: diaDe(g.inicio) }), campo("Hora", "hora", { type: "time", value: hora(g.inicio) }))));
+        $("select", caixa).focus();
+      } }, "Remarcar"),
+      el("button", { type: "button", class: "texto", "aria-label": "Cancelar horário de " + g.nome, onclick: function () {
+        var b = this; if (!window.confirm("Cancelar o horário de " + g.nome + ", " + nomeDia(diaDe(g.inicio)) + ", às " + hora(g.inicio) + "?" + (g.email ? " O aviso sai por e-mail." : " Não há e-mail: avise por telefone."))) return;
+        b.disabled = true; rpc("cancelar", { p_empresa: empresa, p_id: g.id }).then(function (r) { return carregar(r.ok ? "Horário de " + g.nome + " cancelado." : ERROS[r.erro]); }).catch(function (e) { b.disabled = false; problema(e); });
+      } }, "Cancelar")));
+    caixa = el("article", { class: "item" + (fora ? " cancelado" : "") }, el("time", { datetime: g.inicio }, hora(g.inicio), el("small", null, "até " + hora(g.fim))), corpo);
+    return caixa;
+  }
+  function cartaoBloqueio(b) {
+    var varios = diaDe(b.inicio) !== diaDe(new Date(b.fim) - 1), curto = function (q) { return formato({ day: "2-digit", month: "2-digit" }, q) + " " + hora(q); };
+    return el("article", { class: "item bloqueio" }, el("time", null, varios ? "Vários" : hora(b.inicio), el("small", null, varios ? "dias" : "até " + hora(b.fim))), el("div", null, el("strong", null, "Bloqueado · " + b.profissional), varios && el("p", null, "De " + curto(b.inicio) + " até " + curto(b.fim)), b.motivo && el("p", null, b.motivo),
+      el("button", { type: "button", class: "texto", onclick: function () { var x = this; x.disabled = true; rpc("desbloquear", { p_empresa: empresa, p_id: b.id }).then(function () { return carregar("Período liberado."); }).catch(function (e) { x.disabled = false; problema(e); }); } }, "Liberar")));
+  }
+  function novoHorario() {
+    var chave = crypto.randomUUID(), servicos = d.servicos.filter(function (s) { return s.ativo && s.duracao_min; }).map(function (s) { return [s.codigo, s.nome + " (" + s.duracao_min + " min)"]; });
+    return form(function (f, c) {
+      enviar(f, "agendar", { p_chave: chave, p_servicos: [c.serv1.value, c.serv2.value, c.serv3.value].filter(function (s, i, t) { return s && t.indexOf(s) === i; }), p_profissional: c.prof.value, p_inicio: c.dia.value + "T" + c.hora.value,
+        p_nome: c.nome.value, p_telefone: c.fone.value, p_email: c.email.value || null, p_origem: c.origem.value }, "Horário marcado.", function () { if (c.dia.value.slice(0, 7) === mes) dia = c.dia.value; });
+    }, "Marcar", el("p", null, "Encaixe da equipe: vale fora do expediente, mas nunca em cima de outro horário."),
+      el("div", { class: "linha" }, escolha("Profissional", "prof", ativos(), filtro || null), campo("Dia", "dia", { type: "date", value: dia }), campo("Hora", "hora", { type: "time" }), escolha("Pedido feito", "origem", [["painel", "No balcão ou telefone"], ["whatsapp", "Pelo WhatsApp"]])),
+      el("div", { class: "linha" }, [1, 2, 3].map(function (n) { return escolha(n === 1 ? "Serviço" : n + "º serviço", "serv" + n, [["", n === 1 ? "Escolha" : "Nenhum"]].concat(servicos)); })),
+      el("div", { class: "linha" }, campo("Nome", "nome", { maxlength: "80" }), campo("Telefone com DDD", "fone", { type: "tel" }), campo("E-mail", "email", { type: "email" }, "(opcional)")));
+  }
+  function formServico(s) {
+    return form(function (f, c) {
+      var cod = s ? s.codigo : codigo(c.nome.value), preco = c.preco.value.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
+      if (!s && d.servicos.some(function (x) { return x.codigo === cod; })) { $(".erro", f).textContent = "Já existe um serviço com esse nome."; return; }
+      if (preco && !/^\d+(\.\d{1,2})?$/.test(preco)) { $(".erro", f).textContent = "Confira o preço. Exemplo: 45,00."; return; }
+      enviar(f, "salvar_servico", { p_codigo: cod, p_nome: c.nome.value, p_categoria: c.categoria.value, p_duracao: c.duracao.value ? +c.duracao.value : null, p_preco: preco ? +preco : null, p_ativo: c.ativo.checked,
+        p_profissionais: [].map.call(f.querySelectorAll("input[name=quem]:checked"), function (x) { return x.value; }) }, "Serviço salvo.");
+    }, "Salvar serviço", campo("Nome", "nome", { value: s ? s.nome : null, maxlength: "120" }),
+      el("div", { class: "linha" }, campo("Categoria", "categoria", { value: s ? s.categoria : null, maxlength: "80" }), campo("Duração", "duracao", { type: "number", min: "5", max: "600", value: s ? s.duracao_min : null }, "(min)"),
+        campo("Preço em reais", "preco", { inputmode: "decimal", value: s && s.preco != null ? s.preco.toFixed(2).replace(".", ",") : null }, "(vazio = sob consulta)")),
+      el("div", { class: "campo" }, el("b", null, "Quem faz"), el("div", { class: "marcas" }, d.profissionais.map(function (p) { return el("label", null, el("input", { type: "checkbox", name: "quem", value: p.codigo, checked: !s || s.profissionais.indexOf(p.codigo) > -1 }), p.nome); }))),
+      el("div", { class: "marcas" }, el("label", null, el("input", { type: "checkbox", name: "ativo", checked: !s || s.ativo }), "Aparece no site")));
+  }
+
+  if (sessao) entrar(); else dentro(false);
+  // Voltou para a aba: busca o que entrou de novo, sem apagar o que está sendo digitado
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && sessao && d && aba === "agenda" && !tela.querySelector("details[open], .item form")) carregar(); });
+})();
