@@ -91,6 +91,7 @@
   var TITULOS = { servicos: "Escolha os serviços", profissional: "Com quem?", horario: "Dia e horário", dados: "Seus dados", pronto: "Horário agendado" };
 
   function emitir(nome, detalhe) { document.dispatchEvent(new CustomEvent("piva-agenda:" + nome, { detail: detalhe || null })); }
+  function unica() { return loja.selecao === "unica"; } // regra da empresa: um serviço por agendamento
   function escolhidos() { return loja.servicos.filter(function (s) { return codigos.indexOf(s.codigo) > -1; }); }
   function aptos() { return loja.profissionais.filter(function (p) { return codigos.every(function (c) { return p.servicos.indexOf(c) > -1; }); }); }
   function etapas() { return aptos().length > 1 ? ["servicos", "profissional", "horario", "dados"] : ["servicos", "horario", "dados"]; }
@@ -135,7 +136,9 @@
   function abrir(opcoes) {
     if (!loja || (gaveta && gaveta.open)) return;
     var pedidos = [].concat((opcoes || {}).servicos || []);
-    codigos = loja.servicos.map(function (s) { return s.codigo; }).filter(function (c) { return pedidos.indexOf(c) > -1; }).slice(0, 12);
+    var validos = loja.servicos.map(function (s) { return s.codigo; });
+    codigos = unica() ? pedidos.filter(function (c) { return validos.indexOf(c) > -1; }).slice(0, 1) // vários pedidos: vale o primeiro
+      : validos.filter(function (c) { return pedidos.indexOf(c) > -1; }).slice(0, 12);
     profissional = null; inicio = ""; dias = null; tentativa = null; ocupado = false;
     voltarPara = document.activeElement;
     montar(); gaveta.showModal(); document.documentElement.classList.add("pa-travado");
@@ -148,7 +151,7 @@
   }
 
   function ir(nova) {
-    etapa = nova; titulo.textContent = TITULOS[nova];
+    etapa = nova; titulo.textContent = nova === "servicos" && unica() ? "Escolha o serviço" : TITULOS[nova];
     TELAS[nova](); rodape(); corpo.scrollTop = 0; titulo.focus({ preventScroll: true });
   }
   function voltar() { var e = etapas(); ir(e[Math.max(0, e.indexOf(etapa) - 1)]); }
@@ -156,7 +159,7 @@
     if (ocupado) return;
     if (etapa === "pronto") return fechar();
     if (etapa === "dados") return enviar();
-    var falta = etapa === "servicos" ? (!codigos.length ? "Escolha pelo menos um serviço." : !aptos().length ? "Nenhum profissional faz todos esses serviços juntos. Tire um deles." : "") : etapa === "horario" && !inicio ? "Toque em um horário para continuar." : "";
+    var falta = etapa === "servicos" ? (!codigos.length ? (unica() ? "Escolha um serviço." : "Escolha pelo menos um serviço.") : !aptos().length ? "Nenhum profissional faz todos esses serviços juntos. Tire um deles." : "") : etapa === "horario" && !inicio ? "Toque em um horário para continuar." : "";
     if (falta) { rodape(falta); anunciar(falta); return; }
     var e = etapas(); ir(e[e.indexOf(etapa) + 1]);
   }
@@ -176,9 +179,10 @@
       var grupos = loja.servicos.map(function (s) { return s.categoria; }).filter(function (c, i, t) { return t.indexOf(c) === i; }), muitos = loja.servicos.length > 12;
       function linha(s) {
         return el("label", { class: "pa-servico", "data-busca": simples(s.nome) },
-          el("input", { type: "checkbox", checked: codigos.indexOf(s.codigo) > -1, onchange: function () {
-            if (this.checked && codigos.length >= 12) { this.checked = false; rodape("Dá para marcar até 12 serviços por vez."); return; }
-            codigos = this.checked ? codigos.concat(s.codigo) : codigos.filter(function (c) { return c !== s.codigo; });
+          el("input", { type: unica() ? "radio" : "checkbox", name: unica() ? "pa-servico" : null, checked: codigos.indexOf(s.codigo) > -1, onchange: function () {
+            if (unica()) codigos = [s.codigo]; // marcar outro troca o anterior
+            else if (this.checked && codigos.length >= 12) { this.checked = false; rodape("Dá para marcar até 12 serviços por vez."); return; }
+            else codigos = this.checked ? codigos.concat(s.codigo) : codigos.filter(function (c) { return c !== s.codigo; });
             inicio = ""; dias = null; profissional = null; rodape();
           } }), el("span", null, s.nome, el("small", null, tempo(s.duracao_min))), el("b", null, s.preco == null ? "sob consulta" : reais(s.preco)));
       }
