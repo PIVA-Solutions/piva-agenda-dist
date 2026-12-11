@@ -6,10 +6,15 @@
   var ERROS = {
     nome: "Escreva o nome.", telefone: "Confira o telefone, com DDD.", email: "Confira o e-mail, ou deixe em branco.", horario_ocupado: "Esse horário já está ocupado ou bloqueado. Nada foi mudado.",
     horario_invalido: "Confira o dia e os horários.", tem_agendamento: "Já existe cliente nesse período. Remarque ou cancele antes.", sem_profissional: "Esse profissional não faz todos os serviços.",
-    servicos_invalidos: "Escolha ao menos um serviço ativo e com duração.", nao_encontrado: "Esse horário já foi cancelado ou mudou.", dados_invalidos: "Confira os campos preenchidos."
+    servicos_invalidos: "Escolha ao menos um serviço ativo e com duração.", nao_encontrado: "Esse horário já foi cancelado ou mudou.", dados_invalidos: "Confira os campos preenchidos.",
+    ainda_nao: "Só dá para registrar depois que o horário começar.", profissional_ocupado: "Esse profissional já tem um login. Mude ou exclua o outro antes.", proprio_acesso: "Você não pode mudar nem excluir o seu próprio acesso.",
+    sem_usuario: "Esse e-mail ainda não tem login.", email: "Confira o e-mail.", outra_empresa: "Esse login também é usado em outra empresa: a própria pessoa troca a senha por lá.",
+    falha_convite: "Não foi possível gerar o link. Tente de novo.", sem_permissao: "Seu acesso não permite essa ação.", falha: "Não foi possível concluir. Tente de novo."
   };
+  var FORMAS = { maquina: "Máquina", pix: "Pix", dinheiro: "Dinheiro" };
   var $ = function (s, r) { return (r || document).querySelector(s); }, tela = $("[data-tela]");
   var sessao = null, renovando = null, empresa = "", d = null, aba = "agenda", filtro = "", dia = "", mes = "", vez = 0, serie = 0;
+  var rep = null, periodo = null, acessos = null, novoLink = null, buscando = {};
   try { sessao = JSON.parse(localStorage.getItem(GUARDA)); } catch (e) { /* sem armazenamento: pede a senha a cada visita */ }
 
   function el(tag, attrs) {
@@ -31,6 +36,7 @@
   function codigo(t) { return t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
   function recado(t) { $("[data-recado]").textContent = t || ""; }
   function dona() { return d.papel === "dona"; }
+  function dinheiro(t) { var v = String(t || "").trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."); return /^\d+(\.\d{1,2})?$/.test(v) ? +v : null; }
 
   /* ---------- Acesso ---------- */
   function guardar(s) {
@@ -52,8 +58,12 @@
     return emDia().then(function () { return fetch(URL_API + "/rest/v1/rpc/pa_painel_" + nome, { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}) }); })
       .then(function (r) { if (!r.ok) throw falha("rpc", r); return r.json(); });
   }
+  function funcao(corpo) {
+    return emDia().then(function () { return fetch(URL_API + "/functions/v1/piva-agenda-acessos", { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ empresa: empresa }, corpo)) }); })
+      .then(function (r) { if (r.status === 401) throw falha("acesso", r); return r.json(); });
+  }
   function dentro(sim) {
-    $("#entrar").hidden = sim; $("[data-dentro]").hidden = !sim; $("[data-sair]").hidden = !sim;
+    $("#entrar").hidden = sim; $("#senha").hidden = true; $("[data-dentro]").hidden = !sim; $("[data-sair]").hidden = !sim;
     if (sim) return;
     d = null; tela.replaceChildren(); $("[data-abas]").replaceChildren();
     $("[data-seletor]").hidden = $("[data-demo]").hidden = $("[data-suspensa]").hidden = true; $("[data-nome]").hidden = false; $("[data-nome]").textContent = "PIVA Agenda";
@@ -72,11 +82,26 @@
     token("password", { email: c.email.value.trim(), password: c.senha.value }).then(function () { f.reset(); return entrar(); })
       .catch(function (e) { erro.textContent = e.status === 400 ? "E-mail ou senha não conferem." : e.status === 429 ? "Muitas tentativas. Espere alguns minutos." : "Não foi possível entrar agora. Tente de novo."; }).finally(function () { b.disabled = false; });
   });
+  // Link de convite ou de nova senha: a sessão chega no endereço, e a pessoa cria a própria senha aqui
+  function criarSenha() {
+    $("#entrar").hidden = true; $("[data-dentro]").hidden = true; $("#senha").hidden = false; $("#p-nova").focus();
+  }
+  $("#senha").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var f = ev.target, b = $("button", f), erro = $(".erro", f), c = f.elements;
+    erro.textContent = c.nova.value.length < 8 ? "A senha precisa ter pelo menos 8 caracteres." : c.nova.value !== c.repete.value ? "As duas senhas não são iguais." : "";
+    if (erro.textContent) return;
+    b.disabled = true;
+    emDia().then(function () { return fetch(URL_API + "/auth/v1/user", { method: "PUT", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify({ password: c.nova.value }) }); })
+      .then(function (r) { if (!r.ok) throw falha("senha", r); f.reset(); return entrar(); })
+      .catch(function (e) { erro.textContent = e.status === 422 ? "Escolha uma senha diferente e mais difícil." : e.status === 401 ? "O link expirou. Peça um novo ao administrador." : "Não foi possível salvar a senha. Tente de novo."; })
+      .finally(function () { b.disabled = false; });
+  });
   $("[data-sair]").addEventListener("click", function () {
     if (sessao) fetch(URL_API + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso } }).catch(function () { /* a sessão local já foi apagada */ });
     sair();
   });
-  function zerar() { d = null; filtro = ""; aba = "agenda"; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
+  function zerar() { d = null; filtro = ""; aba = "agenda"; rep = null; acessos = null; novoLink = null; periodo = null; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
   function entrar() {
     dentro(true); recado("Carregando…");
     return rpc("empresas").then(function (lista) {
@@ -93,7 +118,7 @@
     var n = ++vez; recado(texto || "Carregando…");
     return rpc("agenda", { p_empresa: empresa, p_de: mes + "-01", p_dias: diasDoMes(mes) }).then(function (r) {
       if (n !== vez) return;
-      d = r; if (!dona()) aba = "agenda";
+      d = r; rep = null; acessos = null; if (!dona() && aba !== "repasse") aba = "agenda";
       $("[data-nome]").textContent = r.nome; $("[data-demo]").hidden = r.ambiente === "producao"; $("[data-suspensa]").hidden = r.status === "ativo";
       desenhar(); recado(texto);
     }).catch(function (e) { if (n === vez) problema(e); });
@@ -120,8 +145,8 @@
 
   /* ---------- Telas ---------- */
   function desenhar() {
-    var abas = [["agenda", "Agenda"]].concat(dona() ? [["servicos", "Serviços"], ["expediente", "Expediente"], ["equipe", "Equipe"]] : []), nav = $("[data-abas]");
-    nav.hidden = abas.length < 2;
+    var abas = [["agenda", "Agenda"], ["repasse", "Repasse"]].concat(dona() ? [["servicos", "Serviços"], ["expediente", "Expediente"], ["equipe", "Equipe"]] : []), nav = $("[data-abas]");
+    nav.hidden = abas.length < 2; nav.classList.toggle("muitas", abas.length > 4);
     nav.replaceChildren.apply(nav, abas.map(function (a) { return el("button", { type: "button", "aria-current": a[0] === aba ? "page" : null, onclick: function () { aba = a[0]; recado(); desenhar(); $("[aria-current]").focus(); } }, a[1]); }));
     tela.replaceChildren.apply(tela, [].concat(TELAS[aba]()).filter(Boolean));
   }
@@ -137,6 +162,7 @@
   }
 
   var TELAS = {
+    repasse: function () { return telaRepasse(); },
     agenda: function () {
       var caixas = [], agora = hoje(), i, n, vazios = new Date(mes + "-01T12:00:00Z").getUTCDay(), total = marcadas(dia);
       for (i = 0; i < vazios; i++) caixas.push(el("span"));
@@ -217,18 +243,23 @@
         }, "Salvar regras", el("div", { class: "linha" },
           campo("Antecedência mínima", "ant", { type: "number", min: "0", step: "0.5", value: String(r.antecedencia_min / 60) }, "(horas)"), campo("Dá para marcar até", "jan", { type: "number", min: "1", max: "180", value: r.janela_dias }, "(dias à frente)"),
           escolha("Início a cada", "passo", [5, 10, 15, 20, 30, 60].map(function (n) { return [String(n), n + " min"]; }), String(r.passo_min)),
-          campo("Intervalo entre clientes", "int", { type: "number", min: "0", max: "240", value: String(r.intervalo_min) }, "(min)"), campo("Horários futuros por telefone", "max", { type: "number", min: "1", max: "50", value: r.max_futuros })))));
+          campo("Intervalo entre clientes", "int", { type: "number", min: "0", max: "240", value: String(r.intervalo_min) }, "(min)"), campo("Horários futuros por telefone", "max", { type: "number", min: "1", max: "50", value: r.max_futuros })))),
+        secaoAcessos());
     }
   };
 
   function cartao(g) {
     var fora = g.status === "cancelado", caixa, corpo = el("div", null, el("strong", null, g.nome), el("p", null, g.itens.map(function (i) { return i.nome; }).join(", ")),
       el("p", null, g.profissional + " · " + reais(g.valor) + (g.itens.some(function (i) { return i.preco == null; }) ? " + sob consulta" : "") + " · " + ORIGENS[g.origem]), g.email && el("p", null, g.email), fora && el("p", null, "Cancelado"));
+    if (!fora && new Date(g.inicio) <= Date.now() + 15 * 60e3) corpo.append(selo(g), el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": (g.situacao ? "Mudar o registro de " : "Registrar o atendimento de ") + g.nome, onclick: function () {
+      var aberto = $("form.registro", caixa); if (aberto) return aberto.remove();
+      caixa.append(formAtendimento(g)); $("form.registro input", caixa).focus();
+    } }, g.situacao ? "Mudar registro" : "Registrar atendimento")));
     if (!fora && new Date(g.fim) > Date.now()) corpo.append(el("div", { class: "acoes" },
       // Em demonstração nada leva a número de terceiro
       d.ambiente === "producao" ? el("a", { class: "texto", href: "https://wa.me/55" + g.telefone, target: "_blank", rel: "noopener noreferrer", "aria-label": "Abrir conversa com " + g.nome + " no WhatsApp" }, "WhatsApp") : el("p", null, g.telefone),
       el("button", { type: "button", class: "texto", "aria-label": "Remarcar " + g.nome, onclick: function () {
-        var aberto = $("form", caixa); if (aberto) return aberto.remove();
+        var aberto = $("form:not(.registro)", caixa); if (aberto) return aberto.remove();
         caixa.append(form(function (f, c) {
           enviar(f, "remarcar", { p_id: g.id, p_profissional: c.prof.value, p_inicio: c.dia.value + "T" + c.hora.value }, "Horário de " + g.nome + " remarcado.", function () { if (c.dia.value.slice(0, 7) === mes) dia = c.dia.value; });
         }, "Remarcar", el("div", { class: "linha" }, escolha("Profissional", "prof", ativos(), g.profissional_codigo), campo("Dia", "dia", { type: "date", value: diaDe(g.inicio) }), campo("Hora", "hora", { type: "time", value: hora(g.inicio) }))));
@@ -240,6 +271,145 @@
       } }, "Cancelar")));
     caixa = el("article", { class: "item" + (fora ? " cancelado" : "") }, el("time", { datetime: g.inicio }, hora(g.inicio), el("small", null, "até " + hora(g.fim))), corpo);
     return caixa;
+  }
+  /* ---------- Atendimento ---------- */
+  function selo(g) {
+    var t = g.situacao === "faltou" ? ["faltou", "Faltou"] : g.pagamento ? ["pago", "Pago · " + FORMAS[g.pagamento] + " · " + reais(g.valor_pago)]
+      : g.situacao === "atendido" ? ["pendente", "Compareceu · falta o pagamento"] : new Date(g.fim) < Date.now() ? ["pendente", "Sem registro"] : null;
+    return t && el("p", { class: "selo " + t[0] }, t[1] + (g.atrasou ? " · Atrasou" : ""));
+  }
+  function formAtendimento(g) {
+    var inicial = g.situacao === "faltou" ? "faltou" : g.situacao === "atendido" && !g.pagamento ? "depois" : "pago";
+    function grupo(nome, legenda, opcoes, valor, aoMudar) {
+      return el("fieldset", { class: "opcoes" }, el("legend", null, legenda), el("div", { class: "marcas" }, opcoes.map(function (o) { return el("label", null, el("input", { type: "radio", name: nome, value: o[0], checked: o[0] === valor, onchange: aoMudar }), o[1]); })));
+    }
+    var f = form(function (f, c) {
+      var s = c.situacao.value, forma = (f.querySelector("input[name=forma]:checked") || {}).value, valor = dinheiro(c.valor.value);
+      if (s === "pago" && !forma) { $(".erro", f).textContent = "Escolha como a pessoa pagou."; return; }
+      if (s === "pago" && valor == null) { $(".erro", f).textContent = "Confira o valor. Exemplo: 90,00."; return; }
+      enviar(f, "atender", { p_id: g.id, p_situacao: s === "faltou" ? "faltou" : "atendido", p_atrasou: s !== "faltou" && c.atrasou.checked, p_pagamento: s === "pago" ? forma : null, p_valor: s === "pago" ? valor : null }, "Atendimento de " + g.nome + " registrado.");
+    }, "Salvar registro",
+      grupo("situacao", "O que aconteceu", [["pago", "Compareceu e pagou"], ["depois", "Compareceu, paga depois"], ["faltou", "Faltou"]], inicial, mostrar),
+      el("div", { class: "pagou" }, grupo("forma", "Pagou com", [["maquina", "Máquina"], ["pix", "Pix"], ["dinheiro", "Dinheiro"]], g.pagamento),
+        campo("Valor pago em reais", "valor", { inputmode: "decimal", value: Number(g.valor_pago != null ? g.valor_pago : g.valor).toFixed(2).replace(".", ",") })),
+      el("div", { class: "marcas atraso" }, el("label", null, el("input", { type: "checkbox", name: "atrasou", checked: g.atrasou }), "Chegou atrasado")));
+    f.classList.add("registro");
+    if (g.situacao) $("button[type=submit]", f).after(el("button", { type: "button", class: "texto", onclick: function () {
+      enviar(f, "atender", { p_id: g.id, p_situacao: null, p_atrasou: false, p_pagamento: null, p_valor: null }, "Registro de " + g.nome + " apagado.");
+    } }, "Apagar registro"));
+    function mostrar() { var s = f.elements.situacao.value; $(".pagou", f).hidden = s !== "pago"; $(".atraso", f).hidden = s === "faltou"; }
+    mostrar();
+    return f;
+  }
+
+  /* ---------- Repasse ---------- */
+  function numero(v) { return String(+v).replace(".", ","); }
+  function valores(linhas) { return el("dl", { class: "valores" }, linhas.map(function (l) { return el("div", null, el("dt", null, l[0]), el("dd", null, l.length > 2 ? l[2] : reais(+l[1]))); })); }
+  function buscar(nome, chamada, guardar) {
+    if (buscando[nome]) return; buscando[nome] = true;
+    var n = vez;
+    chamada().then(function (r) {
+      if (n !== vez) return;
+      if (r && r.ok === false) return recado(ERROS[r.erro] || ERROS.falha);
+      guardar(r); if (aba === nome || (nome === "acessos" && aba === "equipe")) desenhar();
+    }).catch(problema).finally(function () { buscando[nome] = false; });
+  }
+  function baixarPlanilha() {
+    var linhas = [["Dia", "Hora", "Profissional", "Cliente", "Serviço", "Pagou com", "Valor", "Atrasou"]].concat(rep.itens.map(function (i) {
+      return [diaDe(i.inicio).split("-").reverse().join("/"), hora(i.inicio), i.profissional, i.cliente, i.servicos || "", FORMAS[i.pagamento], numero(i.valor_pago), i.atrasou ? "sim" : ""];
+    }));
+    // Separador ";" e BOM: abre certo no Excel em português. Célula que começa com = + - @ vira texto.
+    var csv = "\ufeff" + linhas.map(function (l) { return l.map(function (c) { c = String(c); if (/^[=+\-@]/.test(c)) c = "'" + c; return /[";\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(";"); }).join("\r\n");
+    var a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })), download: "repasse-" + empresa + "-" + periodo.de + "-a-" + periodo.ate + ".csv" });
+    document.body.append(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function telaRepasse() {
+    var h = hoje();
+    if (!periodo) periodo = { de: h.slice(0, 8) + "01", ate: h };
+    if (!rep) { buscar("repasse", function () { return rpc("repasse", { p_empresa: empresa, p_de: periodo.de, p_ate: periodo.ate }); }, function (r) { rep = r; }); return el("p", null, "Carregando o repasse…"); }
+    var todos = rep.profissionais, comPct = todos.some(function (p) { return p.repasse_pct != null; });
+    function soma(k) { return todos.reduce(function (t, p) { return t + (+p[k] || 0); }, 0); }
+    function mes(n) { var x = new Date(Date.UTC(+h.slice(0, 4), +h.slice(5, 7) - 1 - n, 1)), ini = x.toISOString().slice(0, 10); return [ini, n ? new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) : h]; }
+    function ver(m) { periodo = { de: m[0], ate: m[1] }; rep = null; desenhar(); }
+    return [
+      form(function (f, c) { if (!c.de.value || !c.ate.value || c.ate.value < c.de.value) { $(".erro", f).textContent = "Confira as datas."; return; } ver([c.de.value, c.ate.value]); }, "Ver período",
+        el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", onclick: function () { ver(mes(0)); } }, "Este mês"), el("button", { type: "button", class: "texto", onclick: function () { ver(mes(1)); } }, "Mês passado")),
+        el("div", { class: "linha" }, campo("De", "de", { type: "date", value: periodo.de }), campo("Até", "ate", { type: "date", value: periodo.ate }))),
+      el("p", { class: "nota" }, "De " + nomeDia(periodo.de).toLowerCase() + " a " + nomeDia(periodo.ate).toLowerCase() + ". Entra só o que foi pago de fato: faltas e cancelamentos ficam de fora."),
+      rep.sem_registro ? el("p", { class: "alerta" }, (rep.sem_registro === 1 ? "1 atendimento já passou" : rep.sem_registro + " atendimentos já passaram") + " sem pagamento registrado. Registre na Agenda para entrar na conta.") : null,
+      dona() && todos.length > 1 ? el("section", { class: "grupo" }, el("h2", null, "Total da casa"), valores([["Recebido", soma("total")], ["Máquina", soma("maquina")], ["Pix", soma("pix")], ["Dinheiro", soma("dinheiro")]]
+        .concat(comPct ? [["Fica com os profissionais", soma("parte_profissional")], ["Fica com a casa", soma("parte_casa")]] : []))) : null
+    ].concat(todos.map(function (p) {
+        var pct = p.repasse_pct, meus = rep.itens.filter(function (i) { return i.profissional_codigo === p.codigo; });
+        return el("section", { class: "grupo", "data-repasse": p.codigo }, el("h2", null, dona() ? p.nome : "Seu repasse"),
+          valores([["Atendimentos pagos", 0, String(p.atendimentos)], ["Recebido", p.total], ["Máquina", p.maquina], ["Pix", p.pix], ["Dinheiro", p.dinheiro]]
+            .concat(pct != null ? [[(dona() ? "Fica com " + p.nome : "Fica com você") + " (" + numero(pct) + "%)", p.parte_profissional], ["Fica com a casa (" + numero(100 - pct) + "%)", p.parte_casa]] : [])),
+          pct == null && el("p", { class: "nota" }, dona() ? "Defina a porcentagem para ver a divisão." : "A porcentagem ainda não foi definida."),
+          dona() && el("details", { class: "novo" }, el("summary", null, pct == null ? "+ Definir a porcentagem" : "Mudar a porcentagem"), form(function (f, c) {
+            var v = dinheiro(c.pct.value);
+            if (v == null || v > 100) { $(".erro", f).textContent = "Use um número de 0 a 100."; return; }
+            enviar(f, "salvar_repasse", { p_profissional: p.codigo, p_pct: v }, "Porcentagem de " + p.nome + " salva.");
+          }, "Salvar", campo("Parte de " + p.nome, "pct", { inputmode: "decimal", maxlength: "6", value: pct != null ? numero(pct) : null }, "(em %; o resto fica com a casa)"))),
+          meus.length ? el("details", null, el("summary", null, "Ver " + (meus.length === 1 ? "o atendimento" : "os " + meus.length + " atendimentos")), el("div", { class: "rolagem" }, el("table", { class: "tabela" },
+            el("thead", null, el("tr", null, ["Dia", "Cliente", "Serviço", "Pagou com", "Valor"].map(function (t) { return el("th", { scope: "col" }, t); }))),
+            el("tbody", null, meus.map(function (i) {
+              return el("tr", null, el("td", null, formato({ day: "2-digit", month: "2-digit" }, i.inicio) + " " + hora(i.inicio)), el("td", null, i.cliente + (i.atrasou ? " (atrasou)" : "")), el("td", null, i.servicos || ""), el("td", null, FORMAS[i.pagamento]), el("td", { class: "num" }, reais(+i.valor_pago)));
+            }))))) : null);
+      }), [rep.itens.length ? el("button", { type: "button", class: "botao leve", "data-planilha": true, onclick: baixarPlanilha }, "Baixar planilha") : null]);
+  }
+
+  /* ---------- Acessos ao painel ---------- */
+  function caixaLink(link, trocar) {
+    var campoLink = el("input", { type: "text", readonly: true, value: link, "aria-label": "Link de acesso", onfocus: function () { this.select(); } });
+    return el("div", { class: "link-convite" },
+      el("p", null, (trocar ? "Com este link a pessoa cria uma senha nova. " : "Com este link a pessoa cria a senha dela e já entra. ") + "Mande só para ela: vale por 1 hora e funciona uma vez."), campoLink,
+      el("div", { class: "acoes" },
+        el("button", { type: "button", class: "botao", onclick: function () {
+          var b = this; (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () { b.textContent = "Link copiado"; }, function () { campoLink.focus(); b.textContent = "Copie com Ctrl+C"; });
+        } }, "Copiar link"),
+        el("a", { class: "botao leve", href: "https://wa.me/?text=" + encodeURIComponent("Seu acesso ao painel da agenda (vale por 1 hora): " + link), target: "_blank", rel: "noopener noreferrer" }, "Mandar pelo WhatsApp")));
+  }
+  function secaoAcessos() {
+    var titulo = el("h2", null, "Acessos ao painel");
+    if (!acessos) { buscar("acessos", function () { return rpc("acessos", { p_empresa: empresa }); }, function (r) { acessos = r; }); return el("section", { class: "grupo" }, titulo, el("p", null, "Carregando…")); }
+    var opcoes = [["", "Administrador: vê e muda tudo"]].concat(d.profissionais.map(function (p) { return [p.codigo, "Profissional: " + p.nome + " (só a agenda dele)"]; }));
+    return el("section", { class: "grupo", "data-acessos": true }, titulo,
+      el("p", null, "Cada pessoa entra com o próprio e-mail e senha. O profissional vê só a própria agenda e o próprio repasse."),
+      novoLink && el("div", { class: "alerta ok" }, el("strong", null, "Acesso criado para " + novoLink.email + "."), caixaLink(novoLink.link, false)),
+      acessos.map(function (a) {
+        var quando = a.eu ? "você" : !a.senha_criada ? "ainda não criou a senha" : a.ultimo_acesso ? "último acesso em " + formato({ day: "2-digit", month: "2-digit", year: "numeric" }, a.ultimo_acesso) : "senha criada";
+        var caixa = el("details", { "data-acesso": a.email }, el("summary", null, el("span", null, a.email, el("small", null, (a.papel === "dona" ? "Administrador" : "Profissional: " + a.profissional) + " · " + quando))));
+        if (a.eu) caixa.append(el("p", { class: "nota" }, "Este é o seu acesso. Outro administrador pode mudá-lo."));
+        else caixa.append(
+          form(function (f, c) { enviar(f, "vincular", { p_email: a.email, p_profissional: c.papel.value || null }, "Acesso de " + a.email + " salvo."); }, "Salvar acesso", escolha("Acesso", "papel", opcoes, a.profissional_codigo || "")),
+          el("div", { class: "acoes" },
+            el("button", { type: "button", class: "texto", onclick: function () {
+              var b = this; b.disabled = true;
+              funcao({ acao: "link", usuario: a.usuario }).then(function (r) {
+                if (!r.ok) return recado(ERROS[r.erro] || ERROS.falha);
+                var x = $(".link-convite", caixa); if (x) x.remove(); caixa.append(caixaLink(r.link, a.senha_criada)); recado("Link gerado.");
+              }).catch(problema).finally(function () { b.disabled = false; });
+            } }, a.senha_criada ? "Gerar link para trocar a senha" : "Gerar novo link de convite"),
+            el("button", { type: "button", class: "texto perigo", onclick: function () {
+              var b = this; if (!window.confirm("Excluir o acesso de " + a.email + "? A pessoa não entra mais no painel desta empresa.")) return;
+              b.disabled = true;
+              funcao({ acao: "excluir", usuario: a.usuario }).then(function (r) {
+                if (!r.ok) { b.disabled = false; return recado(ERROS[r.erro] || ERROS.falha); }
+                novoLink = null; acessos = null; desenhar(); recado("Acesso de " + a.email + " excluído.");
+              }).catch(function (e) { b.disabled = false; problema(e); });
+            } }, "Excluir acesso")));
+        return caixa;
+      }),
+      el("details", { class: "novo" }, el("summary", null, "+ Novo acesso"), form(function (f, c) {
+        var b = $("button[type=submit]", f), erro = $(".erro", f), email = c.email.value.trim().toLowerCase();
+        if (!/^[^@\s<>",;]+@[^@\s<>",;]+\.[a-z]{2,}$/.test(email)) { erro.textContent = ERROS.email; return; }
+        b.disabled = true; erro.textContent = "";
+        funcao({ acao: "convidar", email: email, profissional: c.papel.value || null }).then(function (r) {
+          if (!r.ok) { erro.textContent = ERROS[r.erro] || ERROS.falha; return; }
+          novoLink = r.link ? { email: email, link: r.link } : null; acessos = null; desenhar();
+          recado(r.link ? "Acesso criado. Mande o link para a pessoa." : "Acesso dado a " + email + ". Essa pessoa já tem login e entra com a senha dela.");
+        }).catch(problema).finally(function () { b.disabled = false; });
+      }, "Criar acesso", campo("E-mail da pessoa", "email", { type: "email", autocomplete: "off", maxlength: "254" }), escolha("Acesso", "papel", opcoes, ""))));
   }
   function cartaoBloqueio(b) {
     var varios = diaDe(b.inicio) !== diaDe(new Date(b.fim) - 1), curto = function (q) { return formato({ day: "2-digit", month: "2-digit" }, q) + " " + hora(q); };
@@ -270,7 +440,15 @@
       el("div", { class: "marcas" }, el("label", null, el("input", { type: "checkbox", name: "ativo", checked: !s || s.ativo }), "Aparece no site")));
   }
 
-  if (sessao) entrar(); else dentro(false);
+  // Chegou pelo link de convite ou de nova senha? A sessão vem no endereço, que é limpo na hora.
+  var chegada = new URLSearchParams(location.hash.slice(1));
+  if (chegada.has("access_token") || chegada.has("error_code") || chegada.has("error")) {
+    history.replaceState(null, "", location.pathname + location.search);
+    if (chegada.has("access_token") && /^(invite|recovery|signup|magiclink)$/.test(chegada.get("type") || "")) {
+      guardar({ access_token: chegada.get("access_token"), refresh_token: chegada.get("refresh_token"), expires_in: +chegada.get("expires_in") || 3600 });
+      criarSenha();
+    } else { guardar(null); dentro(false); $("#entrar .erro").textContent = "Este link expirou ou já foi usado. Peça um novo a quem administra o painel."; }
+  } else if (sessao) entrar(); else dentro(false);
   // Voltou para a aba: busca o que entrou de novo, sem apagar o que está sendo digitado
   document.addEventListener("visibilitychange", function () { if (!document.hidden && sessao && d && aba === "agenda" && !tela.querySelector("details[open], .item form")) carregar(); });
 })();
