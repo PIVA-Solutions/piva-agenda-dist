@@ -9,6 +9,7 @@
     servicos_invalidos: "Escolha ao menos um serviço ativo e com duração.", nao_encontrado: "Esse horário já foi cancelado ou mudou.", dados_invalidos: "Confira os campos preenchidos.",
     ainda_nao: "Só dá para registrar depois que o horário começar.", profissional_ocupado: "Esse profissional já tem um login. Mude ou exclua o outro antes.", proprio_acesso: "Você não pode mudar nem excluir o seu próprio acesso.",
     sem_usuario: "Esse e-mail ainda não tem login.", email: "Confira o e-mail.", outra_empresa: "Esse login também é usado em outra empresa: a própria pessoa troca a senha por lá.",
+    horario_bloqueado: "Esse período está bloqueado na agenda. Libere o bloqueio antes, se quiser usar.",
     falha_convite: "Não foi possível gerar o link. Tente de novo.", sem_permissao: "Seu acesso não permite essa ação.", falha: "Não foi possível concluir. Tente de novo."
   };
   var FORMAS = { maquina: "Máquina", pix: "Pix", dinheiro: "Dinheiro" };
@@ -126,7 +127,12 @@
   // Envia, mostra o erro no próprio formulário ou recarrega
   function enviar(f, nome, corpo, sucesso, depois) {
     var b = $("button[type=submit]", f), erro = $(".erro", f); b.disabled = true; erro.textContent = "";
-    rpc(nome, Object.assign({ p_empresa: empresa }, corpo)).then(function (r) {
+    return rpc(nome, Object.assign({ p_empresa: empresa }, corpo)).then(function (r) {
+      if (!r.ok && r.erro === "sobrepoe" && !corpo.p_sobrepor) {
+        var quem = (r.conflitos || []).map(function (x) { return x.nome + " (" + hora(x.inicio) + " às " + hora(x.fim) + ")"; }).join(", ");
+        if (window.confirm("Isso fica em cima de " + quem + ". Marcar mesmo assim como encaixe?")) { b.disabled = false; return enviar(f, nome, Object.assign({}, corpo, { p_sobrepor: true }), sucesso, depois); }
+        erro.textContent = "Nada foi mudado: o horário cruza com " + quem + "."; return;
+      }
       if (!r.ok) { erro.textContent = ERROS[r.erro] || "Não foi possível salvar."; return; }
       if (depois) depois();
       return carregar(sucesso);
@@ -141,6 +147,28 @@
     if (valor != null) s.value = valor;
     return el("div", { class: "campo" }, el("label", { for: id }, rotulo), s);
   }
+  // Vários serviços num horário: soma o tempo (que passa a ocupar a agenda) e o preço
+  function duracaoTexto(m) { var h = Math.floor(m / 60), r = m % 60; return h ? h + "h" + (r ? String(r).padStart(2, "0") : "") : m + " min"; }
+  function escolherServicos(marcados, prof) {
+    var lista = d.servicos.filter(function (s) { return (s.ativo && s.duracao_min && (!prof || s.profissionais.indexOf(prof) >= 0)) || marcados.indexOf(s.codigo) >= 0; });
+    var grupos = lista.map(function (s) { return s.categoria; }).filter(function (c, i, t) { return t.indexOf(c) === i; });
+    var total = el("p", { class: "total-servicos", "aria-live": "polite" });
+    var caixa = el("fieldset", { class: "opcoes servicos-escolha" }, el("legend", null, "Serviços"),
+      el("div", { class: "lista-servicos" }, grupos.map(function (g) {
+        return el("div", null, el("p", { class: "categoria" }, g || "Sem categoria"), lista.filter(function (s) { return s.categoria === g; }).map(function (s) {
+          return el("label", null, el("input", { type: "checkbox", name: "servico", value: s.codigo, checked: marcados.indexOf(s.codigo) >= 0, onchange: somar }),
+            el("span", null, s.nome, el("small", null, duracaoTexto(s.duracao_min || 0) + " · " + reais(s.preco))));
+        }));
+      })), total);
+    function somar() {
+      var cods = escolhidos(caixa), sel = d.servicos.filter(function (s) { return cods.indexOf(s.codigo) >= 0; });
+      var min = sel.reduce(function (t, s) { return t + (s.duracao_min || 0); }, 0), valor = sel.reduce(function (t, s) { return t + (+s.preco || 0); }, 0);
+      total.textContent = sel.length ? sel.length + (sel.length === 1 ? " serviço · " : " serviços · ") + duracaoTexto(min) + " · " + reais(valor) + (sel.some(function (s) { return s.preco == null; }) ? " + sob consulta" : "") : "Nenhum serviço escolhido.";
+    }
+    somar();
+    return caixa;
+  }
+  function escolhidos(r) { return [].map.call(r.querySelectorAll("input[name=servico]:checked"), function (x) { return x.value; }); }
   function ativos() { return d.profissionais.filter(function (p) { return p.ativo; }).map(function (p) { return [p.codigo, p.nome]; }); }
 
   /* ---------- Telas ---------- */
@@ -250,7 +278,17 @@
 
   function cartao(g) {
     var fora = g.status === "cancelado", caixa, corpo = el("div", null, el("strong", null, g.nome), el("p", null, g.itens.map(function (i) { return i.nome; }).join(", ")),
-      el("p", null, g.profissional + " · " + reais(g.valor) + (g.itens.some(function (i) { return i.preco == null; }) ? " + sob consulta" : "") + " · " + ORIGENS[g.origem]), g.email && el("p", null, g.email), fora && el("p", null, "Cancelado"));
+      el("p", null, g.profissional + " · " + reais(g.valor) + (g.itens.some(function (i) { return i.preco == null; }) ? " + sob consulta" : "") + " · " + ORIGENS[g.origem]), g.email && el("p", null, g.email), fora && el("p", null, "Cancelado"),
+      !fora && g.encaixe && el("p", { class: "selo encaixe" }, "Encaixe"));
+    if (!fora) corpo.append(el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": "Mudar os serviços de " + g.nome, onclick: function () {
+      var aberto = $("form.mudar-servicos", caixa); if (aberto) return aberto.remove();
+      var f = form(function (f) {
+        var cods = escolhidos(f);
+        if (!cods.length) { $(".erro", f).textContent = ERROS.servicos_invalidos; return; }
+        enviar(f, "servicos", { p_id: g.id, p_servicos: cods }, "Serviços de " + g.nome + " atualizados.");
+      }, "Salvar serviços", el("p", { class: "nota" }, "O horário continua começando às " + hora(g.inicio) + ". O fim acompanha o tempo dos serviços, e o site deixa de oferecer esse tempo."), escolherServicos(g.codigos || [], g.profissional_codigo));
+      f.classList.add("mudar-servicos"); caixa.append(f); $("input", f).focus();
+    } }, "Serviços")));
     if (!fora && new Date(g.inicio) <= Date.now() + 15 * 60e3) corpo.append(selo(g), el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": (g.situacao ? "Mudar o registro de " : "Registrar o atendimento de ") + g.nome, onclick: function () {
       var aberto = $("form.registro", caixa); if (aberto) return aberto.remove();
       caixa.append(formAtendimento(g)); $("form.registro input", caixa).focus();
@@ -259,11 +297,11 @@
       // Em demonstração nada leva a número de terceiro
       d.ambiente === "producao" ? el("a", { class: "texto", href: "https://wa.me/55" + g.telefone, target: "_blank", rel: "noopener noreferrer", "aria-label": "Abrir conversa com " + g.nome + " no WhatsApp" }, "WhatsApp") : el("p", null, g.telefone),
       el("button", { type: "button", class: "texto", "aria-label": "Remarcar " + g.nome, onclick: function () {
-        var aberto = $("form:not(.registro)", caixa); if (aberto) return aberto.remove();
+        var aberto = $("form.remarcar", caixa); if (aberto) return aberto.remove();
         caixa.append(form(function (f, c) {
           enviar(f, "remarcar", { p_id: g.id, p_profissional: c.prof.value, p_inicio: c.dia.value + "T" + c.hora.value }, "Horário de " + g.nome + " remarcado.", function () { if (c.dia.value.slice(0, 7) === mes) dia = c.dia.value; });
         }, "Remarcar", el("div", { class: "linha" }, escolha("Profissional", "prof", ativos(), g.profissional_codigo), campo("Dia", "dia", { type: "date", value: diaDe(g.inicio) }), campo("Hora", "hora", { type: "time", value: hora(g.inicio) }))));
-        $("select", caixa).focus();
+        caixa.lastChild.classList.add("remarcar"); $("form.remarcar select", caixa).focus();
       } }, "Remarcar"),
       el("button", { type: "button", class: "texto", "aria-label": "Cancelar horário de " + g.nome, onclick: function () {
         var b = this; if (!window.confirm("Cancelar o horário de " + g.nome + ", " + nomeDia(diaDe(g.inicio)) + ", às " + hora(g.inicio) + "?" + (g.email ? " O aviso sai por e-mail." : " Não há e-mail: avise por telefone."))) return;
@@ -417,13 +455,15 @@
       el("button", { type: "button", class: "texto", onclick: function () { var x = this; x.disabled = true; rpc("desbloquear", { p_empresa: empresa, p_id: b.id }).then(function () { return carregar("Período liberado."); }).catch(function (e) { x.disabled = false; problema(e); }); } }, "Liberar")));
   }
   function novoHorario() {
-    var chave = crypto.randomUUID(), servicos = d.servicos.filter(function (s) { return s.ativo && s.duracao_min; }).map(function (s) { return [s.codigo, s.nome + " (" + s.duracao_min + " min)"]; });
+    var chave = crypto.randomUUID();
     return form(function (f, c) {
-      enviar(f, "agendar", { p_chave: chave, p_servicos: [c.serv1.value, c.serv2.value, c.serv3.value].filter(function (s, i, t) { return s && t.indexOf(s) === i; }), p_profissional: c.prof.value, p_inicio: c.dia.value + "T" + c.hora.value,
+      var cods = escolhidos(f);
+      if (!cods.length) { $(".erro", f).textContent = ERROS.servicos_invalidos; return; }
+      enviar(f, "agendar", { p_chave: chave, p_servicos: cods, p_profissional: c.prof.value, p_inicio: c.dia.value + "T" + c.hora.value,
         p_nome: c.nome.value, p_telefone: c.fone.value, p_email: c.email.value || null, p_origem: c.origem.value }, "Horário marcado.", function () { if (c.dia.value.slice(0, 7) === mes) dia = c.dia.value; });
-    }, "Marcar", el("p", null, "Encaixe da equipe: vale fora do expediente, mas nunca em cima de outro horário."),
+    }, "Marcar", el("p", null, "Vale fora do expediente. Se cair em cima de outro cliente, o painel pergunta antes e marca como encaixe."),
       el("div", { class: "linha" }, escolha("Profissional", "prof", ativos(), filtro || null), campo("Dia", "dia", { type: "date", value: dia }), campo("Hora", "hora", { type: "time" }), escolha("Pedido feito", "origem", [["painel", "No balcão ou telefone"], ["whatsapp", "Pelo WhatsApp"]])),
-      el("div", { class: "linha" }, [1, 2, 3].map(function (n) { return escolha(n === 1 ? "Serviço" : n + "º serviço", "serv" + n, [["", n === 1 ? "Escolha" : "Nenhum"]].concat(servicos)); })),
+      escolherServicos([], null),
       el("div", { class: "linha" }, campo("Nome", "nome", { maxlength: "80" }), campo("Telefone com DDD", "fone", { type: "tel" }), campo("E-mail", "email", { type: "email" }, "(opcional)")));
   }
   function formServico(s) {
