@@ -149,6 +149,24 @@
   }
   // Vários serviços num horário: soma o tempo (que passa a ocupar a agenda) e o preço
   function duracaoTexto(m) { var h = Math.floor(m / 60), r = m % 60; return h ? h + "h" + (r ? String(r).padStart(2, "0") : "") : m + " min"; }
+  // Serviços separados que formam um combinado cadastrado viram o combinado. Mesma conta do banco (piva_agenda.combinar), que é quem decide.
+  function combinar(cods, servicos, combinados) {
+    var por = {}, partes = {}; cods = cods.slice(); servicos.forEach(function (s) { por[s.codigo] = s; });
+    combinados = (combinados || []).filter(function (c) { return por[c.codigo] && por[c.codigo].preco != null; }); combinados.forEach(function (c) { partes[c.codigo] = c.partes; });
+    function de(x) { return partes[x] || [x]; }
+    for (;;) {
+      var melhor = null;
+      combinados.forEach(function (c) {
+        if (cods.indexOf(c.codigo) > -1) return;
+        var troca = cods.filter(function (x) { return por[x] && por[x].preco != null && de(x).every(function (y) { return c.partes.indexOf(y) > -1; }); });
+        var economia = Math.round(troca.reduce(function (t, x) { return t + +por[x].preco; }, -por[c.codigo].preco) * 100);
+        if (troca.length < 2 || economia < 0 || !c.partes.every(function (y) { return troca.some(function (x) { return de(x).indexOf(y) > -1; }); })) return;
+        var m = melhor; if (!m || c.partes.length > m.n || (c.partes.length === m.n && (economia > m.economia || (economia === m.economia && c.codigo < m.codigo)))) melhor = { codigo: c.codigo, n: c.partes.length, economia: economia, troca: troca };
+      });
+      if (!melhor) return cods;
+      cods = cods.filter(function (x) { return melhor.troca.indexOf(x) < 0; }).concat(melhor.codigo);
+    }
+  }
   function escolherServicos(marcados, prof) {
     var lista = d.servicos.filter(function (s) { return (s.ativo && s.duracao_min && (!prof || s.profissionais.indexOf(prof) >= 0)) || marcados.indexOf(s.codigo) >= 0; });
     var grupos = lista.map(function (s) { return s.categoria; }).filter(function (c, i, t) { return t.indexOf(c) === i; });
@@ -161,9 +179,9 @@
         }));
       })), total);
     function somar() {
-      var cods = escolhidos(caixa), sel = d.servicos.filter(function (s) { return cods.indexOf(s.codigo) >= 0; });
+      var marcou = escolhidos(caixa), cods = combinar(marcou, d.servicos, d.combinados), sel = d.servicos.filter(function (s) { return cods.indexOf(s.codigo) >= 0; });
       var min = sel.reduce(function (t, s) { return t + (s.duracao_min || 0); }, 0), valor = sel.reduce(function (t, s) { return t + (+s.preco || 0); }, 0);
-      total.textContent = sel.length ? sel.length + (sel.length === 1 ? " serviço · " : " serviços · ") + duracaoTexto(min) + " · " + reais(valor) + (sel.some(function (s) { return s.preco == null; }) ? " + sob consulta" : "") : "Nenhum serviço escolhido.";
+      total.textContent = sel.length ? marcou.length + (marcou.length === 1 ? " serviço · " : " serviços · ") + duracaoTexto(min) + " · " + reais(valor) + (sel.some(function (s) { return s.preco == null; }) ? " + sob consulta" : "") + (cods.length < marcou.length ? " no combinado" : "") : "Nenhum serviço escolhido.";
     }
     somar();
     return caixa;
