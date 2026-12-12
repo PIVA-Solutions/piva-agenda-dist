@@ -93,27 +93,7 @@
   function emitir(nome, detalhe) { document.dispatchEvent(new CustomEvent("piva-agenda:" + nome, { detail: detalhe || null })); }
   function unica() { return loja.selecao === "unica"; } // regra da empresa: um serviço por agendamento
   function escolhidos() { return loja.servicos.filter(function (s) { return codigos.indexOf(s.codigo) > -1; }); }
-  // Serviços separados que formam um combinado cadastrado viram o combinado. Mesma conta do banco (piva_agenda.combinar), que é quem decide.
-  function combinar(cods, servicos, combinados) {
-    var por = {}, partes = {}; cods = cods.slice(); servicos.forEach(function (s) { por[s.codigo] = s; });
-    combinados = (combinados || []).filter(function (c) { return por[c.codigo] && por[c.codigo].preco != null; }); combinados.forEach(function (c) { partes[c.codigo] = c.partes; });
-    function de(x) { return partes[x] || [x]; }
-    for (;;) {
-      var melhor = null;
-      combinados.forEach(function (c) {
-        if (cods.indexOf(c.codigo) > -1) return;
-        var troca = cods.filter(function (x) { return por[x] && por[x].preco != null && de(x).every(function (y) { return c.partes.indexOf(y) > -1; }); });
-        var economia = Math.round(troca.reduce(function (t, x) { return t + +por[x].preco; }, -por[c.codigo].preco) * 100);
-        if (troca.length < 2 || economia < 0 || !c.partes.every(function (y) { return troca.some(function (x) { return de(x).indexOf(y) > -1; }); })) return;
-        var m = melhor; if (!m || c.partes.length > m.n || (c.partes.length === m.n && (economia > m.economia || (economia === m.economia && c.codigo < m.codigo)))) melhor = { codigo: c.codigo, n: c.partes.length, economia: economia, troca: troca };
-      });
-      if (!melhor) return cods;
-      cods = cods.filter(function (x) { return melhor.troca.indexOf(x) < 0; }).concat(melhor.codigo);
-    }
-  }
-  function cobrados() { var c = combinar(codigos, loja.servicos, loja.combinados); return loja.servicos.filter(function (s) { return c.indexOf(s.codigo) > -1; }); } // o que conta para tempo e preço
-  function noCombinado() { return cobrados().length < codigos.length; }
-  function aptos() { var c = cobrados().map(function (s) { return s.codigo; }); return loja.profissionais.filter(function (p) { return c.every(function (c) { return p.servicos.indexOf(c) > -1; }); }); }
+  function aptos() { return loja.profissionais.filter(function (p) { return codigos.every(function (c) { return p.servicos.indexOf(c) > -1; }); }); }
   function etapas() { return aptos().length > 1 ? ["servicos", "profissional", "horario", "dados"] : ["servicos", "horario", "dados"]; }
   function anunciar(t) { aviso.textContent = ""; setTimeout(function () { aviso.textContent = t; }, 30); }
 
@@ -187,7 +167,7 @@
     var itens = escolhidos(), e = etapas(), passo = e.indexOf(etapa) + 1;
     var texto = { servicos: "Continuar", profissional: "Ver horários", horario: "Continuar", dados: ocupado ? "Agendando…" : "Agendar", pronto: "Concluir" }[etapa];
     var resumo = etapa === "pronto" ? "" : etapa === "horario" && inicio ? datas(loja.fuso).dia(inicio) + ", às " + datas(loja.fuso).hora(inicio)
-      : itens.length ? (itens.length === 1 ? "1 serviço" : itens.length + " serviços") + " · " + tempo(somarMin(cobrados())) + " · " + total(cobrados()) + (noCombinado() ? " no combinado" : "") : "Nenhum serviço escolhido";
+      : itens.length ? (itens.length === 1 ? "1 serviço" : itens.length + " serviços") + " · " + tempo(somarMin(itens)) + " · " + total(itens) : "Nenhum serviço escolhido";
     pe.replaceChildren(
       el("p", { class: recado ? "pa-recado" : null }, recado || resumo),
       el("div", { class: "pa-acoes" }, passo > 1 && el("button", { type: "button", class: "pa-secundario", disabled: ocupado, onclick: voltar }, "Voltar"),
@@ -251,7 +231,7 @@
       }
       var p = loja.profissionais.find(function (x) { return x.codigo === profissional; }) || (aptos().length === 1 && aptos()[0]), D = datas(loja.fuso), itens = escolhidos();
       corpo.replaceChildren(
-        el("dl", { class: "pa-resumo" }, par("Quando", D.dia(inicio) + ", às " + D.hora(inicio)), par("Com", p ? p.nome : "Qualquer disponível"), par(itens.length === 1 ? "Serviço" : "Serviços", itens.map(function (s) { return s.nome; }).join(", ")), par("Valor", total(cobrados()) + (noCombinado() ? " (preço do combinado)" : ""))),
+        el("dl", { class: "pa-resumo" }, par("Quando", D.dia(inicio) + ", às " + D.hora(inicio)), par("Com", p ? p.nome : "Qualquer disponível"), par(itens.length === 1 ? "Serviço" : "Serviços", itens.map(function (s) { return s.nome; }).join(", ")), par("Valor", total(itens))),
         el("form", { novalidate: true, onsubmit: function (e) { e.preventDefault(); avancar(); } },
           campo("nome", "Nome", "", { type: "text", autocomplete: "name", maxlength: "80" }),
           campo("telefone", "Telefone com DDD", "", { type: "tel", inputmode: "tel", autocomplete: "tel-national", maxlength: "20" }),
