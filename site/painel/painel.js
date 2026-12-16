@@ -349,7 +349,7 @@
     chamada().then(function (r) {
       if (n !== vez) return;
       if (r && r.ok === false) return recado(ERROS[r.erro] || ERROS.falha);
-      guardar(r); if (aba === nome || (nome === "acessos" && aba === "equipe")) desenhar();
+      guardar(r); if (aba === nome) desenhar();
     }).catch(problema).finally(function () { buscando[nome] = false; });
   }
   function baixarPlanilha() {
@@ -409,7 +409,10 @@
   }
   function secaoAcessos() {
     var titulo = el("h2", null, "Acessos ao painel");
-    if (!acessos) { buscar("acessos", function () { return rpc("acessos", { p_empresa: empresa }); }, function (r) { acessos = r; }); return el("section", { class: "grupo" }, titulo, el("p", null, "Carregando…")); }
+    if (!acessos) { buscar("acessos", function () { return rpc("acessos", { p_empresa: empresa }); }, function (r) {
+      // Troca só esta parte: redesenhar a tela apagaria o que já foi digitado nas regras
+      acessos = r; var espera = $("[data-espera]"); if (espera) espera.replaceWith(secaoAcessos());
+    }); return el("section", { class: "grupo", "data-espera": true }, titulo, el("p", null, "Carregando…")); }
     var opcoes = [["", "Administrador: vê e muda tudo"]].concat(d.profissionais.map(function (p) { return [p.codigo, "Profissional: " + p.nome + " (só a agenda dele)"]; }));
     return el("section", { class: "grupo", "data-acessos": true }, titulo,
       el("p", null, "Cada pessoa entra com o próprio e-mail e senha. O profissional vê só a própria agenda e o próprio repasse."),
