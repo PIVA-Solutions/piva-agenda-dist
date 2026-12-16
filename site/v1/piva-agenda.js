@@ -280,7 +280,7 @@
     corpo.replaceChildren(
       el("dl", { class: "pa-resumo" }, par("Quando", D.dia(r.inicio) + ", às " + D.hora(r.inicio)), par("Com", r.profissional), par(r.itens.length === 1 ? "Serviço" : "Serviços", r.itens.map(function (i) { return i.nome; }).join(", ")),
         par("Valor", total(r.itens)), loja.endereco && par("Onde", loja.endereco)),
-      el("p", { class: "pa-nota" }, r.ambiente === "demonstracao" ? "Isto é uma demonstração: o horário é fictício e nenhum e-mail sai para você."
+      el("p", { class: "pa-nota" }, r.ambiente === "demonstracao" ? "Isto é uma demonstração: o horário é fictício" + (!loja.avisa_cliente ? " e nenhum e-mail sai para você." : pedido.p_email ? ". Um e-mail de demonstração vai para " + pedido.p_email + "." : ".")
         : pedido.p_email ? "A confirmação vai para " + pedido.p_email + ", com o link para remarcar ou cancelar." : "Guarde o dia e a hora: sem e-mail, não há confirmação por escrito."));
     tentativa = null; anunciar("Horário agendado.");
     emitir("agendado", { codigos: pedido.p_servicos, inicio: r.inicio });

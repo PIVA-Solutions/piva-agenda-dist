@@ -43,7 +43,7 @@
         I.rpc("pa_remarcar", { p_empresa: empresa, p_token: token, p_inicio: escolha }).then(function (x) {
           if (x.erro === "horario_ocupado") return remarcar("Esse horário acabou de ser preenchido. O seu original continua marcado: escolha outro.");
           if (!x.ok) return erro(x.erro);
-          var D = I.datas(r.fuso); fim("Horário remarcado", "Agora é " + D.dia(x.inicio) + ", às " + D.hora(x.inicio) + ", com " + x.profissional + ". Um novo link chega por e-mail" + (r.ambiente === "demonstracao" ? " (na demonstração, só para a PIVA)." : "."));
+          var D = I.datas(r.fuso); fim("Horário remarcado", "Agora é " + D.dia(x.inicio) + ", às " + D.hora(x.inicio) + ", com " + x.profissional + ". Um novo link chega por e-mail" + (r.ambiente === "demonstracao" && !r.avisa_cliente ? " (na demonstração, só para a PIVA)." : "."));
         }).catch(function () { semRede(b); });
       });
       ok.disabled = true;
