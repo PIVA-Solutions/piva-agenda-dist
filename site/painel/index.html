@@ -8,38 +8,10 @@
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#14507a">
 <link rel="icon" href="icone-192.png" type="image/png"><link rel="apple-touch-icon" href="icone-180.png">
 <meta name="apple-mobile-web-app-title" content="Agenda"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="../base.css?v=1"><link rel="stylesheet" href="painel.css?v=3">
-<script src="painel.js?v=7" defer></script>
+<link rel="stylesheet" href="../base.css?v=1"><link rel="stylesheet" href="painel.css?v=4">
+<script src="painel.js?v=8" defer></script>
 </head>
 <body>
-<p class="faixa-demo" data-demo hidden>Demonstração · os avisos vão só para a PIVA</p>
-<p class="faixa-demo" data-suspensa hidden>Agenda suspensa: o site não recebe agendamentos</p>
-<header class="topo">
-  <strong data-nome>PIVA Agenda</strong>
-  <label data-seletor hidden><span class="so-leitor">Empresa</span><select data-empresa></select></label>
-  <button class="botao leve" type="button" data-sair hidden>Sair</button>
-</header>
-<main>
-  <form id="entrar" class="cartao-form" novalidate hidden>
-    <h1>Entrar no painel</h1>
-    <div class="campo"><label for="p-email">E-mail</label><input id="p-email" name="email" type="email" autocomplete="username"></div>
-    <div class="campo"><label for="p-senha">Senha</label><input id="p-senha" name="senha" type="password" autocomplete="current-password"></div>
-    <p class="erro" role="alert"></p>
-    <button class="botao" type="submit">Entrar</button>
-  </form>
-  <form id="senha" class="cartao-form" novalidate hidden>
-    <h1>Crie sua senha</h1>
-    <p>Você vai entrar no painel com o seu e-mail e esta senha.</p>
-    <div class="campo"><label for="p-nova">Nova senha <small>(pelo menos 8 caracteres)</small></label><input id="p-nova" name="nova" type="password" autocomplete="new-password" minlength="8"></div>
-    <div class="campo"><label for="p-repete">Repita a senha</label><input id="p-repete" name="repete" type="password" autocomplete="new-password"></div>
-    <p class="erro" role="alert"></p>
-    <button class="botao" type="submit">Salvar senha e entrar</button>
-  </form>
-  <div data-dentro hidden>
-    <nav aria-label="Seções" data-abas></nav>
-    <p class="recado" role="status" data-recado></p>
-    <div data-tela></div>
-  </div>
-</main>
+<noscript>Para abrir o painel, ative o JavaScript.</noscript>
 </body>
 </html>

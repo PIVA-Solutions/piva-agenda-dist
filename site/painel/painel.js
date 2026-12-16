@@ -1,7 +1,10 @@
-/* Painel da PIVA Agenda. O acesso é conferido no banco a cada chamada; esta tela não guarda dados de clientes. */
+/* Painel da PIVA Agenda. O acesso é conferido no banco a cada chamada; esta tela não guarda dados de clientes.
+   Na PIVA (agenda.pivasolutions.com.br/painel/): todas as empresas, só para quem administra.
+   No site de cada cliente (/painel/): <script data-casa data-titulo data-logo>, travado naquela empresa e com o visual do site. */
 (function () {
   "use strict";
   var URL_API = "https://iqhbzfcpcrusrcoeeopn.supabase.co", CHAVE = "sb_publishable_Y4Bn5NwQBDB1Oz6M637G5Q_JQxMZdIN", GUARDA = "piva-agenda-painel";
+  var CASA = (document.currentScript || { dataset: {} }).dataset, NOME = CASA.titulo || "PIVA Agenda";
   var DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"], ORIGENS = { site: "pelo site", painel: "pelo painel", whatsapp: "pelo WhatsApp" };
   var ERROS = {
     nome: "Escreva o nome.", telefone: "Confira o telefone, com DDD.", email: "Confira o e-mail, ou deixe em branco.", horario_ocupado: "Esse horário já está ocupado ou bloqueado. Nada foi mudado.",
@@ -13,11 +16,55 @@
     falha_convite: "Não foi possível gerar o link. Tente de novo.", sem_permissao: "Seu acesso não permite essa ação.", falha: "Não foi possível concluir. Tente de novo."
   };
   var FORMAS = { maquina: "Máquina", pix: "Pix", dinheiro: "Dinheiro" };
+  montar();
   var $ = function (s, r) { return (r || document).querySelector(s); }, tela = $("[data-tela]");
   var sessao = null, renovando = null, empresa = "", d = null, aba = "agenda", filtro = "", dia = "", mes = "", vez = 0, serie = 0;
-  var rep = null, periodo = null, acessos = null, novoLink = null, buscando = {};
+  var rep = null, periodo = null, acessos = null, novoLink = null, buscando = {}, convite = null;
   try { sessao = JSON.parse(localStorage.getItem(GUARDA)); } catch (e) { /* sem armazenamento: pede a senha a cada visita */ }
 
+  function montar() {
+    document.body.classList.add(CASA.casa ? "casa" : "central", "fora");
+    document.body.innerHTML = `
+      <p class="faixa-demo" data-demo hidden>Demonstração · horários fictícios</p>
+      <p class="faixa-demo" data-suspensa hidden>Agenda suspensa: o site não recebe agendamentos</p>
+      <header class="topo">
+        <strong data-nome></strong>
+        <label data-seletor hidden><span class="so-leitor">Empresa</span><select data-empresa></select></label>
+        <button class="botao leve" type="button" data-sair hidden>Sair</button>
+      </header>
+      <main>
+        <div class="entrada" data-entrada>
+          <div class="entrada-arte" aria-hidden="true"></div>
+          <div class="entrada-lado">
+            <form id="entrar" class="cartao-form" novalidate hidden>
+              <h1>Entrar no painel</h1>
+              <p data-frase hidden></p>
+              <div class="campo"><label for="p-email">E-mail</label><input id="p-email" name="email" type="email" autocomplete="username"></div>
+              <div class="campo"><label for="p-senha">Senha</label><input id="p-senha" name="senha" type="password" autocomplete="current-password"></div>
+              <p class="erro" role="alert"></p>
+              <button class="botao" type="submit">Entrar</button>
+            </form>
+            <form id="senha" class="cartao-form" novalidate hidden>
+              <h1>Crie sua senha</h1>
+              <p>Você vai entrar no painel com o seu e-mail e esta senha.</p>
+              <div class="campo"><label for="p-nova">Nova senha <small>(pelo menos 8 caracteres)</small></label><input id="p-nova" name="nova" type="password" autocomplete="new-password" minlength="8"></div>
+              <div class="campo"><label for="p-repete">Repita a senha</label><input id="p-repete" name="repete" type="password" autocomplete="new-password"></div>
+              <p class="erro" role="alert"></p>
+              <button class="botao" type="submit">Salvar senha e entrar</button>
+            </form>
+          </div>
+        </div>
+        <div data-dentro hidden>
+          <nav aria-label="Seções" data-abas></nav>
+          <p class="recado" role="status" data-recado></p>
+          <div data-tela></div>
+        </div>
+      </main>`;
+    document.querySelector("[data-nome]").textContent = NOME;
+    if (!CASA.casa) return;
+    var frase = document.querySelector("[data-frase]"); frase.hidden = false; frase.textContent = "Sua agenda, seus atendimentos e sua equipe.";
+    if (CASA.logo) [".topo", ".entrada-lado"].forEach(function (s) { document.querySelector(s).prepend(el("img", { class: "marca", src: CASA.logo, alt: s === ".topo" ? "" : NOME })); });
+  }
   function el(tag, attrs) {
     var n = document.createElement(tag), a = attrs || {};
     [].slice.call(arguments, 2).forEach(function por(c) { if (Array.isArray(c)) c.forEach(por); else if (c != null && c !== false && c !== "") n.append(c); });
@@ -64,12 +111,12 @@
       .then(function (r) { if (r.status === 401) throw falha("acesso", r); return r.json(); });
   }
   function dentro(sim) {
-    $("#entrar").hidden = sim; $("#senha").hidden = true; $("[data-dentro]").hidden = !sim; $("[data-sair]").hidden = !sim;
+    $("#entrar").hidden = sim; $("#senha").hidden = true; $("[data-dentro]").hidden = !sim; $("[data-entrada]").hidden = sim; document.body.classList.toggle("fora", !sim); $("[data-sair]").hidden = !sim;
     if (sim) return;
     d = null; tela.replaceChildren(); $("[data-abas]").replaceChildren();
-    $("[data-seletor]").hidden = $("[data-demo]").hidden = $("[data-suspensa]").hidden = true; $("[data-nome]").hidden = false; $("[data-nome]").textContent = "PIVA Agenda";
+    $("[data-seletor]").hidden = $("[data-demo]").hidden = $("[data-suspensa]").hidden = true; $("[data-nome]").hidden = false; $("[data-nome]").textContent = NOME;
   }
-  function sair(t) { vez++; guardar(null); dentro(false); $("#entrar .erro").textContent = t || ""; }
+  function sair(t) { vez++; guardar(null); dentro(false); $("#entrar .erro").replaceChildren(t || ""); }
   function problema(e) {
     if (e.status === 401 || (e.status === 400 && e.message === "acesso")) return sair("Entre de novo para continuar.");
     recado(e.status === 403 ? "Seu acesso não permite essa ação." : "Não foi possível falar com a agenda. Verifique a internet e tente de novo.");
@@ -85,7 +132,13 @@
   });
   // Link de convite ou de nova senha: a sessão chega no endereço, e a pessoa cria a própria senha aqui
   function criarSenha() {
-    $("#entrar").hidden = true; $("[data-dentro]").hidden = true; $("#senha").hidden = false; $("#p-nova").focus();
+    dentro(false); $("#entrar").hidden = true; $("#senha").hidden = false; $("#p-nova").focus();
+  }
+  // O convite só é gasto quando a pessoa salva a senha: abrir o link, ou o WhatsApp mostrar a prévia dele, não o invalida
+  function usarConvite() {
+    if (!convite) return emDia();
+    return fetch(URL_API + "/auth/v1/verify", { method: "POST", headers: { apikey: CHAVE, "Content-Type": "application/json" }, body: JSON.stringify(convite) })
+      .then(function (r) { if (!r.ok) throw falha("convite", { status: r.status >= 500 ? 500 : 401 }); return r.json(); }).then(function (s) { convite = null; guardar(s); });
   }
   $("#senha").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -93,7 +146,7 @@
     erro.textContent = c.nova.value.length < 8 ? "A senha precisa ter pelo menos 8 caracteres." : c.nova.value !== c.repete.value ? "As duas senhas não são iguais." : "";
     if (erro.textContent) return;
     b.disabled = true;
-    emDia().then(function () { return fetch(URL_API + "/auth/v1/user", { method: "PUT", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify({ password: c.nova.value }) }); })
+    usarConvite().then(function () { return fetch(URL_API + "/auth/v1/user", { method: "PUT", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify({ password: c.nova.value }) }); })
       .then(function (r) { if (!r.ok) throw falha("senha", r); f.reset(); return entrar(); })
       .catch(function (e) { erro.textContent = e.status === 422 ? "Escolha uma senha diferente e mais difícil." : e.status === 401 ? "O link expirou. Peça um novo ao administrador." : "Não foi possível salvar a senha. Tente de novo."; })
       .finally(function () { b.disabled = false; });
@@ -107,6 +160,14 @@
     dentro(true); recado("Carregando…");
     return rpc("empresas").then(function (lista) {
       if (!lista.length) return sair("Este usuário ainda não está ligado a nenhuma empresa.");
+      if (CASA.casa) {
+        lista = lista.filter(function (e) { return e.slug === CASA.casa; });
+        if (!lista.length) return sair("Este acesso não é do painel de " + NOME + ".");
+      } else if (lista[0].gestor === false && lista[0].painel) {
+        var destino = lista[0].painel, deQuem = lista[0].nome;
+        sair(); $("#entrar .erro").append("O painel de " + deQuem + " fica em ", el("a", { href: destino }, destino.replace(/^https:\/\/|\/$/g, "")), ".");
+        return;
+      }
       var s = $("[data-empresa]"); s.replaceChildren.apply(s, lista.map(function (e) { return el("option", { value: e.slug }, e.nome); }));
       if (!lista.some(function (e) { return e.slug === empresa; })) empresa = lista[0].slug;
       s.value = empresa; $("[data-seletor]").hidden = lista.length < 2; $("[data-nome]").hidden = lista.length > 1;
@@ -405,7 +466,7 @@
         el("button", { type: "button", class: "botao", onclick: function () {
           var b = this; (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () { b.textContent = "Link copiado"; }, function () { campoLink.focus(); b.textContent = "Copie com Ctrl+C"; });
         } }, "Copiar link"),
-        el("a", { class: "botao leve", href: "https://wa.me/?text=" + encodeURIComponent("Seu acesso ao painel da agenda (vale por 1 hora): " + link), target: "_blank", rel: "noopener noreferrer" }, "Mandar pelo WhatsApp")));
+        el("a", { class: "botao leve", href: "https://wa.me/?text=" + encodeURIComponent("Seu acesso ao painel" + (d ? " de " + d.nome : "") + " (vale por 1 hora): " + link), target: "_blank", rel: "noopener noreferrer" }, "Mandar pelo WhatsApp")));
   }
   function secaoAcessos() {
     var titulo = el("h2", null, "Acessos ao painel");
@@ -485,7 +546,10 @@
 
   // Chegou pelo link de convite ou de nova senha? A sessão vem no endereço, que é limpo na hora.
   var chegada = new URLSearchParams(location.hash.slice(1));
-  if (chegada.has("access_token") || chegada.has("error_code") || chegada.has("error")) {
+  if (/^(invite|recovery)$/.test(chegada.get("tipo") || "") && chegada.get("convite")) {
+    history.replaceState(null, "", location.pathname + location.search);
+    guardar(null); convite = { type: chegada.get("tipo"), token_hash: chegada.get("convite") }; criarSenha();
+  } else if (chegada.has("access_token") || chegada.has("error_code") || chegada.has("error")) {
     history.replaceState(null, "", location.pathname + location.search);
     if (chegada.has("access_token") && /^(invite|recovery|signup|magiclink)$/.test(chegada.get("type") || "")) {
       guardar({ access_token: chegada.get("access_token"), refresh_token: chegada.get("refresh_token"), expires_in: +chegada.get("expires_in") || 3600 });

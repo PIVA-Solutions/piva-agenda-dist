@@ -1,3 +1,8 @@
+/* Cores que cada site pode trocar, além das --pa-* do Contrato v1 */
+:root {
+  --pa-campo: #fff; --pa-campo-borda: var(--pa-suave); --pa-raio-campo: 10px; --pa-erro: #a3202f;
+  --pa-ok: #d9efe0; --pa-ok-texto: #14532d; --pa-falta: #f8dddd; --pa-falta-texto: #7f1d1d; --pa-alerta: #fbefcf; --pa-alerta-texto: #5c3408; --pa-encaixe: #e3e8f7; --pa-encaixe-texto: #1e3a8a;
+}
 .so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px clamp(16px, 4vw, 40px); border-bottom: 1px solid var(--pa-borda); }
 .topo strong { font-size: 18px; }
@@ -10,12 +15,12 @@ nav button { flex: none; min-height: 48px; padding: 8px 14px; border: 0; border-
 nav button[aria-current] { border-color: var(--pa-destaque); color: var(--pa-texto); }
 nav button:focus-visible { outline-offset: -3px; }
 .recado { min-height: 1.6em; margin: 10px 0; color: var(--pa-suave); }
-input:not([type="checkbox"]), select { width: 100%; min-width: 0; min-height: 46px; padding: 8px 12px; border: 1px solid var(--pa-suave); border-radius: 10px; background: #fff; }
+input:not([type="checkbox"]), select { width: 100%; min-width: 0; min-height: 46px; padding: 8px 12px; border: 1px solid var(--pa-campo-borda); border-radius: var(--pa-raio-campo); background: var(--pa-campo); }
 input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--pa-destaque); }
 .campo { display: flex; flex-direction: column; justify-content: flex-end; margin-top: 14px; min-width: 0; }
 .campo > label { display: block; margin-bottom: 4px; font-weight: 600; }
 small { color: var(--pa-suave); font-size: 14px; font-weight: 400; }
-.erro { margin-top: 10px; color: #a3202f; font-weight: 600; }
+.erro { margin-top: 10px; color: var(--pa-erro); font-weight: 600; }
 .erro:empty { display: none; }
 form .botao { margin-top: 18px; }
 .cartao-form { max-width: 420px; margin: 6vh auto 0; }
@@ -36,7 +41,7 @@ form .botao { margin-top: 18px; }
 .cal .passou { color: var(--pa-suave); }
 .cal .hoje span { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
 .cal .tem span, .cal .tem:hover span { background: var(--pa-destaque); color: var(--pa-destaque-texto); font-weight: 700; }
-.cal [aria-pressed="true"] span { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--pa-texto); }
+.cal [aria-pressed="true"] span { box-shadow: 0 0 0 2px var(--pa-fundo), 0 0 0 4px var(--pa-texto); }
 .item { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 2px 14px; margin-top: 10px; padding: 14px 16px; border-radius: var(--pa-raio); background: var(--pa-superficie); }
 .item.cancelado { border: 1px dashed var(--pa-borda); background: none; color: var(--pa-suave); }
 .item.bloqueio { border: 1px solid var(--pa-borda); background: none; }
@@ -66,19 +71,19 @@ details form { padding-bottom: 22px; }
 
 /* Atendimento */
 .selo { justify-self: start; width: fit-content; margin-top: 6px; padding: 2px 10px; border-radius: 999px; background: var(--pa-borda); color: var(--pa-texto) !important; font-size: 14px; font-weight: 600; }
-.selo.pago { background: #d9efe0; color: #14532d !important; }
-.selo.faltou { background: #f8dddd; color: #7f1d1d !important; }
-.selo.pendente { background: #fbefcf; color: #6b3d0a !important; }
+.selo.pago { background: var(--pa-ok); color: var(--pa-ok-texto) !important; }
+.selo.faltou { background: var(--pa-falta); color: var(--pa-falta-texto) !important; }
+.selo.pendente { background: var(--pa-alerta); color: var(--pa-alerta-texto) !important; }
 fieldset.opcoes { margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
 fieldset.opcoes legend { padding: 0; font-weight: 600; }
 input[type="radio"] { width: 20px; height: 20px; accent-color: var(--pa-destaque); }
 form.registro .texto { margin: 18px 0 0 16px; }
-.perigo { color: #a3202f; }
+.perigo { color: var(--pa-erro); }
 
 /* Repasse */
 .nota { margin: 8px 0; color: var(--pa-suave); }
-.alerta { margin: 12px 0; padding: 12px 14px; border-radius: var(--pa-raio); background: #fbefcf; color: #4a2a05; font-weight: 600; }
-.alerta.ok { background: #d9efe0; color: #14532d; font-weight: 400; }
+.alerta { margin: 12px 0; padding: 12px 14px; border-radius: var(--pa-raio); background: var(--pa-alerta); color: var(--pa-alerta-texto); font-weight: 600; }
+.alerta.ok { background: var(--pa-ok); color: var(--pa-ok-texto); font-weight: 400; }
 .valores { display: grid; gap: 0; max-width: 560px; margin-top: 8px; }
 .valores > div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--pa-borda); }
 .valores dd { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
@@ -93,7 +98,7 @@ form.registro .texto { margin: 18px 0 0 16px; }
 .link-convite input { font-size: 14px; }
 .link-convite .acoes { gap: 10px; }
 a.botao { display: inline-flex; align-items: center; text-decoration: none; }
-.cartao-form > p { margin-top: 8px; color: var(--pa-suave); }
+.cartao-form > p:not(.erro) { margin-top: 8px; color: var(--pa-suave); }
 
 /* Vários serviços num horário */
 .servicos-escolha .lista-servicos { max-height: 360px; overflow-y: auto; margin-top: 8px; padding: 2px 12px 8px; border: 1px solid var(--pa-borda); border-radius: var(--pa-raio); }
@@ -103,4 +108,11 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .servicos-escolha label small { color: var(--pa-suave); }
 .servicos-escolha input[type="checkbox"] { flex: none; width: 20px; height: 20px; accent-color: var(--pa-destaque); }
 .total-servicos { margin-top: 10px; font-weight: 700; }
-.selo.encaixe { background: #e3e8f7; color: #1e3a8a !important; }
+.selo.encaixe { background: var(--pa-encaixe); color: var(--pa-encaixe-texto) !important; }
+
+/* Painel dentro do site do cliente: a entrada ganha a marca, e o cabeçalho só aparece depois de entrar */
+.entrada-arte { display: none; }
+.casa.fora .topo { display: none; }
+.casa .marca { display: block; width: auto; }
+.casa .topo .marca { height: 44px; }
+.casa .entrada-lado > .marca { height: 120px; margin: 0 auto; }
