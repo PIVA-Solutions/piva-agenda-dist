@@ -271,7 +271,7 @@
         }, "Salvar regras", el("div", { class: "linha" },
           campo("Antecedência mínima", "ant", { type: "number", min: "0", step: "0.5", value: String(r.antecedencia_min / 60) }, "(horas)"), campo("Dá para marcar até", "jan", { type: "number", min: "1", max: "180", value: r.janela_dias }, "(dias à frente)"),
           escolha("Início a cada", "passo", [5, 10, 15, 20, 30, 60].map(function (n) { return [String(n), n + " min"]; }), String(r.passo_min)),
-          campo("Intervalo entre clientes", "int", { type: "number", min: "0", max: "240", value: String(r.intervalo_min) }, "(min)"), campo("Horários futuros por telefone", "max", { type: "number", min: "1", max: "50", value: r.max_futuros })))),
+          campo("Intervalo entre clientes", "int", { type: "number", min: "0", max: "240", value: String(r.intervalo_min) }, "(min)"), campo("Horários futuros por telefone ou e-mail", "max", { type: "number", min: "1", max: "50", value: r.max_futuros })))),
         secaoAcessos());
     }
   };

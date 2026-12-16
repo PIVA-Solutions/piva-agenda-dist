@@ -270,7 +270,7 @@
         inicio = ""; etapa = "horario"; titulo.textContent = TITULOS.horario; titulo.focus();
         return TELAS.horario("Esse horário acabou de ser preenchido. Escolha outro, por favor.");
       }
-      soltar({ limite_telefone: "Este telefone já atingiu o limite de horários marcados.", muitos_pedidos: "Muitas tentativas seguidas. Espere um pouco e tente de novo.", indisponivel: "O agendamento online está indisponível no momento." }[r.erro]
+      soltar({ limite_telefone: "Este telefone ou e-mail já tem o máximo de horários marcados. Para marcar mais, fale com a gente pelo WhatsApp.", muitos_pedidos: "Muitas tentativas seguidas. Espere um pouco e tente de novo.", indisponivel: "O agendamento online está indisponível no momento." }[r.erro]
         || "Não foi possível agendar. Volte, escolha o horário de novo e tente mais uma vez.");
     }).catch(function () { soltar("A conexão falhou. Toque em Agendar de novo: o horário não será marcado duas vezes."); });
   }
