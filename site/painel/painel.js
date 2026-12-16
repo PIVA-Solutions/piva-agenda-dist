@@ -13,6 +13,7 @@
     ainda_nao: "Só dá para registrar depois que o horário começar.", profissional_ocupado: "Esse profissional já tem um login. Mude ou exclua o outro antes.", proprio_acesso: "Você não pode mudar nem excluir o seu próprio acesso.",
     sem_usuario: "Esse e-mail ainda não tem login.", email: "Confira o e-mail.", outra_empresa: "Esse login também é usado em outra empresa: a própria pessoa troca a senha por lá.",
     horario_bloqueado: "Esse período está bloqueado na agenda. Libere o bloqueio antes, se quiser usar.",
+    maquininha_desligada: "A cobrança na maquininha não está ligada.", ja_registrado: "Este horário já tem pagamento registrado.", ja_cobrado: "A maquininha já recebeu o pagamento deste horário.",
     falha_convite: "Não foi possível gerar o link. Tente de novo.", sem_permissao: "Seu acesso não permite essa ação.", falha: "Não foi possível concluir. Tente de novo."
   };
   // "maquina" só existe em registro antigo, de antes de separar crédito e débito
@@ -107,8 +108,8 @@
     return emDia().then(function () { return fetch(URL_API + "/rest/v1/rpc/pa_painel_" + nome, { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}) }); })
       .then(function (r) { if (!r.ok) throw falha("rpc", r); return r.json(); });
   }
-  function funcao(corpo) {
-    return emDia().then(function () { return fetch(URL_API + "/functions/v1/piva-agenda-acessos", { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ empresa: empresa }, corpo)) }); })
+  function funcao(corpo, nome) {
+    return emDia().then(function () { return fetch(URL_API + "/functions/v1/piva-agenda-" + (nome || "acessos"), { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ empresa: empresa }, corpo)) }); })
       .then(function (r) { if (r.status === 401) throw falha("acesso", r); return r.json(); });
   }
   function dentro(sim) {
@@ -351,10 +352,10 @@
       }, "Salvar serviços", el("p", { class: "nota" }, "O horário continua começando às " + hora(g.inicio) + ". O fim acompanha o tempo dos serviços, e o site deixa de oferecer esse tempo."), escolherServicos(g.codigos || [], g.profissional_codigo));
       f.classList.add("mudar-servicos"); caixa.append(f); $("input", f).focus();
     } }, "Serviços")));
-    if (!fora && new Date(g.inicio) <= Date.now() + 15 * 60e3) corpo.append(selo(g), el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": (g.situacao ? "Mudar o registro de " : "Registrar o atendimento de ") + g.nome, onclick: function () {
+    if (!fora && new Date(g.inicio) <= Date.now() + 15 * 60e3) [selo(g), el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": (g.situacao ? "Mudar o registro de " : "Registrar o atendimento de ") + g.nome, onclick: function () {
       var aberto = $("form.registro", caixa); if (aberto) return aberto.remove();
       caixa.append(formAtendimento(g)); $("form.registro input", caixa).focus();
-    } }, g.situacao ? "Mudar registro" : "Registrar atendimento")));
+    } }, g.situacao ? "Mudar registro" : "Registrar atendimento")), maquininha(g, function () { if (caixa.isConnected) caixa.replaceWith(cartao(g)); })].filter(Boolean).forEach(function (n) { corpo.append(n); });
     if (!fora && new Date(g.fim) > Date.now()) corpo.append(el("div", { class: "acoes" },
       // Em demonstração nada leva a número de terceiro
       d.ambiente === "producao" ? el("a", { class: "texto", href: "https://wa.me/55" + g.telefone, target: "_blank", rel: "noopener noreferrer", "aria-label": "Abrir conversa com " + g.nome + " no WhatsApp" }, "WhatsApp") : el("p", null, g.telefone),
@@ -403,6 +404,66 @@
     function mostrar() { var s = f.elements.situacao.value; $(".pagou", f).hidden = s !== "pago"; $(".atraso", f).hidden = s === "faltou"; $(".parcelas", f).hidden = !$("input[value=credito]", f).checked; }
     mostrar();
     return f;
+  }
+
+  /* ---------- Cobrança na maquininha ---------- */
+  var RECUSAS = { insufficient_amount: "saldo ou limite insuficiente", amount_limit_exceeded: "passou do limite do cartão", bad_filled_card_data: "dados do cartão incorretos", card_disabled: "cartão bloqueado", required_call_for_authorize: "o banco pede que o cliente autorize",
+    max_attempts_exceeded: "muitas tentativas", high_risk: "barrado por segurança", rejected_by_issuer: "o banco não aprovou", invalid_installments: "número de parcelas não aceito", processing_error: "falha na comunicação com o banco" };
+  var AVISOS = { sem_resposta: "Sem resposta do Mercado Pago agora.", cancelando: "Pedido de cancelamento enviado. Aguarde a confirmação.", cancele_no_aparelho: "Não deu para cancelar por aqui. Cancele na própria maquininha." };
+  function textoCobranca(c, g) {
+    var v = reais(c.valor), det = c.detalhe;
+    if (c.estado === "criando") return ["ruim", "Não deu para confirmar se a cobrança de " + v + " chegou à maquininha. Tente de novo: não cobra duas vezes."];
+    if (c.estado === "enviada") return ["", "Enviando " + v + " para a maquininha…"];
+    if (c.estado === "na_maquininha") return ["", det === "cancellation_requested" ? "Cancelando na maquininha…" : v + " na maquininha. O cliente já pode pagar."];
+    if (c.estado === "paga") return c.registrou && g.pagamento ? ["", "Confirmado pela maquininha."] : ["ruim", "A maquininha recebeu " + v + " (" + pagouCom({ pagamento: c.forma, parcelas: c.parcelas }) + "), mas esse pagamento não entrou sozinho no registro. Confira o registro deste horário."];
+    if (c.estado === "estornada") return ["ruim", "O pagamento de " + v + " foi estornado na maquininha. Confira o registro deste horário."];
+    if (c.estado === "conferir") return ["ruim", det === "valor_diferente" ? "O valor pago na maquininha é diferente de " + v + ". Confira e registre à mão." : "Veja na maquininha se o pagamento de " + v + " passou. Se passou, registre à mão."];
+    if (g.pagamento) return null; // não passou, mas já foi registrado à mão
+    if (c.estado === "recusada") return ["ruim", "Pagamento recusado" + (RECUSAS[det] ? ": " + RECUSAS[det] : "") + ". Nada foi cobrado."];
+    if (c.estado === "cancelada") return ["", "Cobrança cancelada. Nada foi cobrado."];
+    if (c.estado === "expirada") return ["", "A cobrança venceu sem pagamento. Nada foi cobrado."];
+    return ["ruim", det === "already_queued_order_for_terminal" ? "A maquininha está com outra cobrança. Termine ou cancele por lá e tente de novo." : det === "sem_resposta" ? "A cobrança não chegou à maquininha."
+      : /^(sem_token|unauthorized|forbidden|40[13])/.test(det || "") ? "A ligação com o Mercado Pago precisa ser refeita. Avise o administrador." : "O Mercado Pago não aceitou a cobrança. Nada foi cobrado."];
+  }
+  // A caixa se atualiza sozinha enquanto a cobrança está aberta; o cartão inteiro só é refeito quando o pagamento entra
+  function maquininha(g, refazer) {
+    var c = g.cobranca, t = c && textoCobranca(c, g), aberta = c && ["criando", "enviada", "na_maquininha"].indexOf(c.estado) >= 0, aviso = el("p", { class: "nota" }), caixa, relogio;
+    if (!t && !d.maquininha) return null;
+    function receber(r) {
+      if (!r.ok) { aviso.textContent = ERROS[r.erro] || ERROS.falha; return; }
+      var antes = g.pagamento, estado = c && c.estado + c.detalhe; g.cobranca = r.cobranca; Object.assign(g, r.registro); rep = null;
+      if (g.pagamento !== antes) { recado(g.nome + ": pago na maquininha, " + pagouCom(g).toLowerCase().replace("pix", "Pix") + "."); return refazer(); }
+      if (r.cobranca.estado + r.cobranca.detalhe !== estado) { var nova = maquininha(g, refazer); if (!nova) return caixa.remove(); caixa.replaceWith(nova); caixa = nova; if (r.aviso && r.cobranca.estado !== "criando") nova.querySelector(".nota").textContent = AVISOS[r.aviso] || ""; return; }
+      aviso.textContent = AVISOS[r.aviso] || "";
+      vigiar();
+    }
+    function pedir(corpo, b) {
+      if (b) b.disabled = true; clearTimeout(relogio);
+      return funcao(corpo, "maquininha").then(receber).catch(function (e) { if (e.status === 401) return problema(e); aviso.textContent = "Sem conexão agora. A cobrança pode continuar na maquininha."; vigiar(); }).finally(function () { if (b) b.disabled = false; });
+    }
+    function vigiar() {
+      clearTimeout(relogio); if (!aberta || c.estado === "criando") return;
+      relogio = setTimeout(function () { if (!caixa.isConnected) return; if (document.hidden) return vigiar(); pedir({ acao: "consultar", cobranca: c.id }); }, 4000);
+    }
+    var botoes = [];
+    if (aberta && c.estado === "criando") botoes.push(el("button", { type: "button", class: "texto", onclick: function () { pedir({ acao: "cobrar", id: g.id, valor: +c.valor }, this); } }, "Tentar de novo"));
+    else if (aberta) botoes.push(c.detalhe !== "cancellation_requested" && el("button", { type: "button", class: "texto", "aria-label": "Cancelar a cobrança de " + g.nome, onclick: function () { pedir({ acao: "cancelar", cobranca: c.id }, this); } }, "Cancelar cobrança"));
+    else if (d.maquininha && !g.pagamento && g.situacao !== "faltou" && !(c && (c.estado === "paga" || c.estado === "estornada"))) botoes.push(el("button", { type: "button", class: "botao leve", "aria-label": "Cobrar " + g.nome + " na maquininha", onclick: function () {
+      var f = $("form.cobrar", caixa); if (f) return f.remove();
+      if (c && c.estado === "conferir" && !window.confirm("O pagamento anterior pode ter passado. Confira na maquininha antes. Cobrar de novo mesmo assim?")) return;
+      f = form(function (f, k) {
+        var v = dinheiro(k.valor.value), b = $("button[type=submit]", f), erro = $(".erro", f);
+        erro.textContent = v ? "" : "Confira o valor. Exemplo: 90,00."; if (!v) return;
+        b.disabled = true;
+        funcao({ acao: "cobrar", id: g.id, valor: v }, "maquininha").then(function (r) { if (!r.ok) erro.textContent = ERROS[r.erro] || ERROS.falha; else receber(r); })
+          .catch(function (e) { if (e.status === 401) return problema(e); erro.textContent = "Sem conexão agora. Tente de novo: não cobra duas vezes."; }).finally(function () { b.disabled = false; });
+      }, "Enviar para a maquininha", campo("Valor em reais", "valor", { inputmode: "decimal", value: Number(g.valor).toFixed(2).replace(".", ",") }), el("p", { class: "nota" }, "O cliente escolhe na maquininha: crédito, débito ou Pix. O registro entra sozinho."));
+      f.classList.add("cobrar"); caixa.append(f); $("input", f).focus();
+    } }, c ? "Cobrar de novo" : "Cobrar na maquininha"));
+    if (!t && !botoes.length) return null;
+    caixa = el("div", { class: "maquininha" + (t ? " com-estado" : "") + (t && t[0] ? " " + t[0] : "") }, t && el("p", { class: "estado", role: "status" }, t[1]), aviso, botoes.filter(Boolean).length ? el("div", { class: "acoes" }, botoes) : null);
+    vigiar();
+    return caixa;
   }
 
   /* ---------- Repasse ---------- */

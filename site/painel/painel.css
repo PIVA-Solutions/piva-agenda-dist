@@ -116,3 +116,13 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .casa .marca { display: block; width: auto; }
 .casa .topo .marca { height: 44px; }
 .casa .entrada-lado > .marca { height: 120px; margin: 0 auto; }
+
+/* Cobrança na maquininha */
+.maquininha { margin-top: 10px; }
+.maquininha.com-estado { padding: 10px 14px; border: 1px solid var(--pa-borda); border-radius: var(--pa-raio); }
+.maquininha.ruim { border-color: transparent; background: var(--pa-alerta); }
+.maquininha.ruim p, .maquininha.ruim .texto, .maquininha.ruim label { color: var(--pa-alerta-texto); }
+.maquininha .estado { font-weight: 600; color: var(--pa-texto); }
+.maquininha .nota:empty { display: none; }
+.maquininha.com-estado .botao { margin-top: 10px; }
+.maquininha.ruim .botao.leve { border-color: currentColor; color: var(--pa-alerta-texto); }
