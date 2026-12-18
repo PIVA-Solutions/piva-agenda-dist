@@ -126,3 +126,34 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .maquininha .nota:empty { display: none; }
 .maquininha.com-estado .botao { margin-top: 10px; }
 .maquininha.ruim .botao.leve { border-color: currentColor; color: var(--pa-alerta-texto); }
+
+/* Paridade (Fase 4 da Agenda): grade do dia por profissional, extras e vales. Mobile-first: a grade rola de lado. */
+.vista { display: flex; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.vista [aria-pressed="true"] { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.rolagem-grade { overflow-x: auto; margin-top: 10px; border: 1px solid var(--pa-borda); border-radius: var(--pa-raio); background: var(--pa-superficie); -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.grade { display: grid; position: relative; min-width: max-content; background-image: linear-gradient(var(--pa-borda) 1px, transparent 1px); background-size: 100% calc(4 * var(--pa-linha-grade, 1.8rem)); background-position: 0 2.5rem; }
+.grade .canto, .grade .cabeca { position: sticky; top: 0; z-index: 2; min-height: 2.5rem; padding: 8px 6px; background: var(--pa-superficie); border-bottom: 1px solid var(--pa-borda); }
+.grade .canto { left: 0; z-index: 3; }
+.grade .cabeca { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grade .hora { position: sticky; left: 0; z-index: 1; padding: 0 6px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--pa-suave); background: var(--pa-superficie); }
+.grade .expediente-g { background: color-mix(in srgb, var(--pa-ok) 35%, transparent); margin: 0 3px; }
+.grade .bloco { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; min-height: 0; margin: 1px 3px; padding: 3px 6px; overflow: hidden;
+  border: 1px solid var(--pa-borda); border-left: 4px solid var(--pa-texto, currentColor); border-radius: 6px; background: var(--pa-campo); color: inherit; font: inherit; font-size: 13px; line-height: 1.25; text-align: left; cursor: pointer; }
+.grade .bloco span { font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grade .bloco small, .grade .bloco time { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grade .bloco.pago { background: var(--pa-ok); color: var(--pa-ok-texto); }
+.grade .bloco.faltou { background: var(--pa-falta); color: var(--pa-falta-texto); }
+.grade .bloco.pendente { background: var(--pa-alerta); color: var(--pa-alerta-texto); }
+.grade .bloco.encaixe { background: var(--pa-encaixe); color: var(--pa-encaixe-texto); }
+.grade .bloco.bloqueio { cursor: default; background: repeating-linear-gradient(135deg, var(--pa-superficie), var(--pa-superficie) 6px, var(--pa-campo) 6px, var(--pa-campo) 12px); border-left-color: var(--pa-suave); }
+.grade .bloco[aria-pressed="true"] { outline: 3px solid currentColor; outline-offset: 1px; }
+.grade .bloco:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.detalhe-grade:empty { display: none; }
+.lista-extras { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px 16px; }
+.lista-extras label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lista-extras label span { display: flex; flex-direction: column; }
+.lista-extras input { width: 5.5rem; min-height: 44px; }
+.vales { margin: 8px 0 0; padding: 0; list-style: none; }
+.vales li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--pa-borda); }
+[data-comissoes] .tabela input { width: 7rem; min-height: 40px; }
+@media (min-width: 900px) { .grade { --pa-linha-grade: 1.9rem; } }
