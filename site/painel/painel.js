@@ -5,7 +5,7 @@
   "use strict";
   var URL_API = "https://iqhbzfcpcrusrcoeeopn.supabase.co", CHAVE = "sb_publishable_Y4Bn5NwQBDB1Oz6M637G5Q_JQxMZdIN", GUARDA = "piva-agenda-painel";
   var CASA = (document.currentScript || { dataset: {} }).dataset, NOME = CASA.titulo || "PIVA Agenda";
-  var DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"], ORIGENS = { site: "pelo site", painel: "pelo painel", whatsapp: "pelo WhatsApp" };
+  var DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"], ORIGENS = { site: "pelo site", painel: "pelo painel", whatsapp: "pelo WhatsApp", importado: "importado" };
   var ERROS = {
     nome: "Escreva o nome.", telefone: "Confira o telefone, com DDD.", email: "Confira o e-mail, ou deixe em branco.", horario_ocupado: "Esse horário já está ocupado ou bloqueado. Nada foi mudado.",
     horario_invalido: "Confira o dia e os horários.", tem_agendamento: "Já existe cliente nesse período. Remarque ou cancele antes.", sem_profissional: "Esse profissional não faz todos os serviços.",
@@ -18,7 +18,7 @@
     nao_disponivel: "Isso não está ligado nesta empresa.", sem_permissao: "Seu acesso não permite essa ação.", falha: "Não foi possível concluir. Tente de novo."
   };
   // "maquina" só existe em registro antigo, de antes de separar crédito e débito
-  var FORMAS = { credito: "Crédito", debito: "Débito", pix: "Pix", dinheiro: "Dinheiro", maquina: "Máquina (sem detalhe)", cortesia: "Cortesia" };
+  var FORMAS = { credito: "Crédito", debito: "Débito", pix: "Pix", dinheiro: "Dinheiro", maquina: "Máquina (sem detalhe)", cortesia: "Cortesia", importado: "Importado, sem a forma" };
   montar();
   var $ = function (s, r) { return (r || document).querySelector(s); }, tela = $("[data-tela]");
   var sessao = null, renovando = null, empresa = "", d = null, aba = "agenda", filtro = "", dia = "", mes = "", vez = 0, serie = 0;
@@ -27,6 +27,8 @@
   var par = null, fin = null, aberto = "", vista = "lista";
   // Clientes (PIVA-08, Fases 1 e 2): mesma flag da paridade, só para a dona
   var cli = null, pedidoCli = 0;
+  // Importação (PIVA-08, Fase 3): a planilha aberta neste aparelho
+  var imp = null;
   // Relatórios (PIVA-08, Fase 4): idem
   var rel = null, pedidoRel = 0;
   try { vista = localStorage.getItem(GUARDA + "-vista") || "lista"; } catch (e) { /* fica a lista */ }
@@ -165,7 +167,7 @@
     if (sessao) fetch(URL_API + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso } }).catch(function () { /* a sessão local já foi apagada */ });
     sair();
   });
-  function zerar() { d = null; par = null; fin = null; cli = null; rel = null; aberto = ""; filtro = ""; aba = "agenda"; rep = null; acessos = null; novoLink = null; periodo = null; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
+  function zerar() { d = null; par = null; fin = null; cli = null; imp = null; rel = null; aberto = ""; filtro = ""; aba = "agenda"; rep = null; acessos = null; novoLink = null; periodo = null; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
   function entrar() {
     dentro(true); recado("Carregando…");
     return rpc("empresas").then(function (lista) {
@@ -370,7 +372,7 @@
     if (!fora && new Date(g.inicio) <= Date.now() + 15 * 60e3) [selo(g), par && !g.situacao && atalhos(g, abrirRegistro), el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": (g.situacao ? "Mudar o registro de " : "Registrar o atendimento de ") + g.nome, onclick: abrirRegistro }, g.situacao ? "Mudar registro" : par ? "Outro registro" : "Registrar atendimento")), maquininha(g, function () { if (caixa.isConnected) caixa.replaceWith(cartao(g)); })].filter(Boolean).forEach(function (n) { corpo.append(n); });
     if (!fora && new Date(g.fim) > Date.now()) corpo.append(el("div", { class: "acoes" },
       // Em demonstração nada leva a número de terceiro
-      d.ambiente === "producao" ? el("a", { class: "texto", href: "https://wa.me/55" + g.telefone, target: "_blank", rel: "noopener noreferrer", "aria-label": "Abrir conversa com " + g.nome + " no WhatsApp" }, "WhatsApp") : el("p", null, g.telefone),
+      !g.telefone ? el("p", null, "Sem telefone") : d.ambiente === "producao" ? el("a", { class: "texto", href: "https://wa.me/55" + g.telefone, target: "_blank", rel: "noopener noreferrer", "aria-label": "Abrir conversa com " + g.nome + " no WhatsApp" }, "WhatsApp") : el("p", null, g.telefone),
       el("button", { type: "button", class: "texto", "aria-label": "Remarcar " + g.nome, onclick: function () {
         var aberto = $("form.remarcar", caixa); if (aberto) return aberto.remove();
         caixa.append(form(function (f, c) {
@@ -379,7 +381,7 @@
         caixa.lastChild.classList.add("remarcar"); $("form.remarcar select", caixa).focus();
       } }, "Remarcar"),
       el("button", { type: "button", class: "texto", "aria-label": "Cancelar horário de " + g.nome, onclick: function () {
-        var b = this; if (!window.confirm("Cancelar o horário de " + g.nome + ", " + nomeDia(diaDe(g.inicio)) + ", às " + hora(g.inicio) + "?" + (g.email ? " O aviso sai por e-mail." : " Não há e-mail: avise por telefone."))) return;
+        var b = this; if (!window.confirm("Cancelar o horário de " + g.nome + ", " + nomeDia(diaDe(g.inicio)) + ", às " + hora(g.inicio) + "?" + (g.email ? " O aviso sai por e-mail." : " Não há e-mail: avise " + (g.telefone ? "por telefone." : "a pessoa.")))) return;
         b.disabled = true; rpc("cancelar", { p_empresa: empresa, p_id: g.id }).then(function (r) { return carregar(r.ok ? "Horário de " + g.nome + " cancelado." : ERROS[r.erro]); }).catch(function (e) { b.disabled = false; problema(e); });
       } }, "Cancelar")));
     function abrirRegistro() {
@@ -392,7 +394,7 @@
   /* ---------- Atendimento ---------- */
   function selo(g) {
     var t = g.situacao === "faltou" ? ["faltou", "Faltou"] : g.pagamento === "cortesia" ? ["pago", "Compareceu · Cortesia"] : g.pagamento ? ["pago", "Pago · " + pagouCom(g) + " · " + reais(g.valor_pago)]
-      : g.situacao === "atendido" ? ["pendente", "Compareceu · falta o pagamento"] : new Date(g.fim) < Date.now() ? ["pendente", "Sem registro"] : null;
+      : g.situacao === "atendido" && g.origem === "importado" ? ["pago", "Compareceu · Importado"] : g.situacao === "atendido" ? ["pendente", "Compareceu · falta o pagamento"] : new Date(g.fim) < Date.now() ? ["pendente", "Sem registro"] : null;
     return t && el("p", { class: "selo " + t[0] }, t[1] + (g.atrasou ? " · Atrasou" : ""));
   }
   function pagouCom(x) { return FORMAS[x.pagamento] + (x.pagamento !== "credito" ? "" : x.parcelas > 1 ? " em " + x.parcelas + "x" : " à vista"); }
@@ -562,7 +564,7 @@
     var todos = rep.profissionais, comPct = todos.some(function (p) { return p.repasse_pct != null; });
     function soma(k) { return todos.reduce(function (t, p) { return t + (+p[k] || 0); }, 0); }
     // "Máquina (sem detalhe)" só aparece se o período tiver registro antigo
-    function porForma(v) { return Object.keys(FORMAS).filter(function (k) { return k !== "cortesia" && (k !== "maquina" || v(k)); }).map(function (k) { return [FORMAS[k], v(k)]; }); }
+    function porForma(v) { return Object.keys(FORMAS).filter(function (k) { return k !== "cortesia" && k !== "importado" && (k !== "maquina" || v(k)); }).map(function (k) { return [FORMAS[k], v(k)]; }); }
     function mes(n) { var x = new Date(Date.UTC(+h.slice(0, 4), +h.slice(5, 7) - 1 - n, 1)), ini = x.toISOString().slice(0, 10); return [ini, n ? new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) : h]; }
     function ver(m) { periodo = { de: m[0], ate: m[1] }; rep = null; desenhar(); }
     return [
@@ -830,10 +832,11 @@
     // Outro filtro: busca de novo e devolve o foco ao campo
     function mudar(k, v, foco) { cli[k] = v; cli.lista = null; cli.erro = ""; desenhar(); var n = $(foco); if (n) n.focus({ preventScroll: true }); }
     function numeroDe(campo, k, max) { var v = Math.round(+campo.value); if (!(v >= 1 && v <= max)) { campo.value = cli[k]; return; } if (v !== cli[k]) mudar(k, v, "[name=" + campo.name + "]"); }
-    caixa.append(el("div", { class: "vista", role: "group", "aria-label": "Ver clientes" }, [["todos", "Todos"], ["retornos", "Retornos"], ["sumidos", "Sumidos"]].map(function (v) {
+    caixa.append(el("div", { class: "vista", role: "group", "aria-label": "Ver clientes" }, [["todos", "Todos"], ["retornos", "Retornos"], ["sumidos", "Sumidos"], ["importar", "Importar"]].map(function (v) {
       return el("button", { type: "button", class: "texto", "data-ver": v[0], "aria-pressed": String(cli.tela === v[0]), onclick: function () { if (cli.tela !== v[0] || cli.ficha) { cli.busca = ""; cli.ficha = ""; cli.dados = null; mudar("tela", v[0], "[data-ver=" + v[0] + "]"); } } }, v[1]);
     })));
     if (cli.tela === "todos") { caixa.append.apply(caixa, cli.ficha ? telaFicha() : telaCadastro()); return [caixa]; }
+    if (cli.tela === "importar") { caixa.append.apply(caixa, telaImportar().flat().filter(Boolean)); return [caixa]; }
     var falta = retornos && !cli.servicos.length;
     if (!falta && !cli.lista && !cli.erro) buscarClientes();
     var dias = campo(retornos ? "Depois de quantos dias" : "Último atendimento há", "dias", { type: "number", inputmode: "numeric", min: "1", max: "3650", value: String(cli[kDias]), onchange: function () { numeroDe(this, kDias, 3650); } }, retornos ? null : "(dias ou mais)");
@@ -919,7 +922,7 @@
     return [voltar, el("section", { "data-ficha": c.id }, el("h2", null, c.nome), el("p", null, c.telefone || "Sem telefone. Quando a pessoa marcar pelo site com esse nome, o painel sugere unir."),
       el("p", { class: "nota" }, "No cadastro desde " + formato({ day: "2-digit", month: "2-digit", year: "numeric" }, c.criado_em) + ", " + { site: "pelo site", painel: "pelo painel", importado: "por importação" }[c.origem] + "."),
       c.observacoes && el("p", { class: "observacoes" }, c.observacoes),
-      el("div", { class: "acoes" }, c.telefone && el("button", { type: "button", class: "botao leve", onclick: function () { if (zap.firstChild) return zap.replaceChildren(); zap.replaceChildren(mensagem(c)); $("textarea", zap).focus(); } }, "WhatsApp"), el("button", { type: "button", class: "botao", onclick: function () { marcarPara(c); } }, "Marcar horário")), zap),
+      el("div", { class: "acoes" }, c.telefone && el("button", { type: "button", class: "botao leve", onclick: function () { if (zap.firstChild) return zap.replaceChildren(); zap.replaceChildren(mensagem(c)); $("textarea", zap).focus(); } }, "WhatsApp"), el("button", { type: "button", class: "botao", onclick: function () { marcarPara(c); } }, "Marcar horário")), zap, (cli.dados.unidos || []).map(uniaoFeita)),
       el("details", { class: "novo", "data-editar": true }, el("summary", null, "Editar ficha"), form(function (f, x) {
         enviar(f, "salvar_cliente", { p_id: c.id, p_nome: x.nome.value, p_email: x.email.value || null, p_nascimento: x.nascimento.value || null, p_observacoes: x.observacoes.value || null }, "Ficha de " + x.nome.value.trim() + " salva.");
       }, "Salvar ficha", el("div", { class: "linha" }, campo("Nome", "nome", { maxlength: "80", value: c.nome }), campo("E-mail", "email", { type: "email", maxlength: "254", value: c.email }, "(opcional)"), campo("Nascimento", "nascimento", { type: "date", min: "1900-01-01", max: hoje(), value: c.nascimento }, "(opcional)")),
@@ -930,6 +933,13 @@
           return el("article", { class: "item" + (fora ? " cancelado" : "") }, el("time", { datetime: g.inicio }, formato({ day: "2-digit", month: "2-digit" }, g.inicio), el("small", null, formato({ year: "numeric" }, g.inicio))), el("div", null, el("strong", null, g.servicos), el("p", null, hora(g.inicio) + " · " + g.profissional + " · " + reais(g.valor)),
             fora ? el("p", null, "Cancelado") : s || el("p", { class: "selo" }, new Date(g.inicio) > Date.now() ? "Marcado" : "Em andamento")));
         }))];
+  }
+  function uniaoFeita(u) {
+    var nome = cli.dados.cliente.nome;
+    return el("div", { class: "uniao" }, el("p", { class: "nota" }, "Unida com a ficha importada “" + u.nome + "”."), el("button", { type: "button", class: "texto", "data-desfazer": u.id, onclick: function () {
+      var b = this; if (!window.confirm("Desfazer a união? O histórico importado de “" + u.nome + "” sai desta ficha e volta para a ficha sem telefone. O que você escreveu depois fica.")) return;
+      b.disabled = true; rpc("desfazer_uniao", { p_empresa: empresa, p_id: u.id }).then(function (r) { return carregar(r.ok ? "União de " + nome + " desfeita." : ERROS[r.erro] || ERROS.falha); }).catch(function (e) { b.disabled = false; problema(e); });
+    } }, "Desfazer união"));
   }
   function buscarFicha() {
     var n = ++pedidoCli, v = vez, c = cli, id = cli.ficha;
@@ -971,8 +981,9 @@
     caixa = el("article", { class: "item cliente" }, el("p", { class: "dias" }, el("b", null, String(c.dias)), c.dias === 1 ? " dia" : " dias"), el("div", null, el("strong", null, c.nome),
       el("p", null, "Último atendimento: " + formato({ weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }, c.ultimo)), el("p", null, vezes + (cli.tela !== "retornos" ? " no total" : cli.servicos.length > 1 ? " desses serviços. Último: " + nomesServicos(c.codigos) : " desse serviço")),
       c.proximo && el("p", { class: "selo" }, "Já marcou para " + formato({ day: "2-digit", month: "2-digit" }, c.proximo) + (cli.tela === "retornos" ? " (outro serviço)" : "")),
+      !c.telefone && el("p", null, "Sem telefone, só por nome"),
       el("div", { class: "acoes" },
-        el("button", { type: "button", class: "texto", "aria-label": "Escrever para " + c.nome + " no WhatsApp", onclick: function () { var a = $(".mensagem", caixa); if (a) return a.remove(); caixa.append(mensagem(c)); $("textarea", caixa).focus(); } }, "WhatsApp"),
+        c.telefone && el("button", { type: "button", class: "texto", "aria-label": "Escrever para " + c.nome + " no WhatsApp", onclick: function () { var a = $(".mensagem", caixa); if (a) return a.remove(); caixa.append(mensagem(c)); $("textarea", caixa).focus(); } }, "WhatsApp"),
         el("button", { type: "button", class: "texto", "aria-label": "Marcar horário para " + c.nome, onclick: function () { marcarPara(c); } }, "Marcar horário"))));
     return caixa;
   }
@@ -997,6 +1008,172 @@
       // Quem faz todos os serviços marcados
       var faz = d.servicos.filter(function (y) { return cods.indexOf(y.codigo) >= 0; }).map(function (y) { return y.profissionais; }).reduce(function (t, l) { return t.filter(function (q) { return l.indexOf(q) >= 0; }); }); if (faz.length && faz.indexOf(x.prof.value) < 0 && [].some.call(x.prof.options, function (o) { return o.value === faz[0]; })) x.prof.value = faz[0]; }
     recado("Escolha o dia e a hora para " + c.nome + "."); caixa.scrollIntoView({ block: "start" }); x.hora.focus({ preventScroll: true });
+  }
+
+  /* ---------- Importar horários ---------- */
+  // A planilha é lida aqui, no aparelho. Ao banco só vão: profissional, início, fim, cliente, serviços, valor e situação. A coluna Observação não é lida: pode ter dado de saúde.
+  var COLUNAS = { profissional: ["profissional"], data: ["data"], hora: ["horario", "hora"], cliente: ["cliente", "nome"], servicos: ["servicos", "servico"], valor: ["preco", "valor"], situacao: ["situacao", "status"] };
+  var MOTIVOS = { cliente: "nome do cliente vazio ou grande demais", profissional: "profissional não escolhido", data: "data ou hora que não dá para ler", servico: "nenhum serviço para importar", valor: "valor que não dá para ler", repetido: "já importado antes ou repetido no arquivo", existente: "já está na Agenda" };
+  function recusar(t) { throw Object.assign(new Error("planilha"), { aviso: t }); }
+  // Excel (.xlsx) é um zip de XML: o navegador já sabe abrir os dois
+  function lerXlsx(buf) {
+    var v = new DataView(buf), b = new Uint8Array(buf), fim = b.length - 22, partes = {}, i, p, n, total = 0;
+    if (typeof DecompressionStream !== "function") recusar("Este navegador não abre Excel. Atualize o navegador ou salve a planilha como CSV.");
+    while (fim >= 0 && fim > b.length - 65558 && v.getUint32(fim, true) !== 0x06054b50) fim--;
+    if (fim < 0 || v.getUint32(fim, true) !== 0x06054b50) recusar("Esse arquivo não é um Excel válido.");
+    for (i = 0, n = v.getUint16(fim + 10, true), p = v.getUint32(fim + 16, true); i < n; i++) {
+      if (v.getUint32(p, true) !== 0x02014b50) recusar("Esse arquivo não é um Excel válido.");
+      total += v.getUint32(p + 24, true);
+      partes[new TextDecoder().decode(b.subarray(p + 46, p + 46 + v.getUint16(p + 28, true)))] = { metodo: v.getUint16(p + 10, true), tam: v.getUint32(p + 20, true), em: v.getUint32(p + 42, true) };
+      p += 46 + v.getUint16(p + 28, true) + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    if (total > 80e6) recusar("Essa planilha é grande demais. Exporte um período menor.");
+    function xml(nome) {
+      var x = partes[nome]; if (!x) return Promise.resolve(null);
+      var ini = x.em + 30 + v.getUint16(x.em + 26, true) + v.getUint16(x.em + 28, true), corpo = new Blob([b.subarray(ini, ini + x.tam)]);
+      return new Response(x.metodo ? corpo.stream().pipeThrough(new DecompressionStream("deflate-raw")) : corpo).text().then(function (t) { return new DOMParser().parseFromString(t, "text/xml"); });
+    }
+    function todos(no, tag) { return [].slice.call(no ? no.getElementsByTagNameNS("*", tag) : []); }
+    // Texto de célula, sem a leitura fonética (rPh)
+    function texto(no) { return todos(no, "t").filter(function (t) { return t.parentNode.localName !== "rPh"; }).map(function (t) { return t.textContent; }).join(""); }
+    return Promise.all([xml("xl/workbook.xml"), xml("xl/_rels/workbook.xml.rels"), xml("xl/sharedStrings.xml")]).then(function (x) {
+      if (!x[0]) recusar("Esse arquivo não é um Excel válido.");
+      var frases = todos(x[2], "si").map(texto), alvos = {}, d1904 = todos(x[0], "workbookPr").some(function (w) { return /^(1|true)$/.test(w.getAttribute("date1904")); });
+      todos(x[1], "Relationship").forEach(function (r) { alvos[r.getAttribute("Id")] = r.getAttribute("Target").replace(/^\/?(xl\/)?/, "xl/"); });
+      return Promise.all(todos(x[0], "sheet").slice(0, 10).map(function (f) { return xml(alvos[f.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id") || f.getAttribute("r:id")]); })).then(function (folhas) {
+        return folhas.map(function (folha) {
+          var linhas = [];
+          todos(folha, "row").forEach(function (r, k) {
+            var linha = [], prox = 0; linhas[(+r.getAttribute("r") || k + 1) - 1] = linha;
+            todos(r, "c").forEach(function (c) {
+              var ref = /^[A-Z]+/.exec(c.getAttribute("r") || ""), col = ref ? ref[0].split("").reduce(function (t, l) { return t * 26 + l.charCodeAt(0) - 64; }, 0) - 1 : prox, tipo = c.getAttribute("t"), w = todos(c, "v")[0]; prox = col + 1;
+              linha[col] = tipo === "inlineStr" ? texto(c) : !w ? "" : tipo === "s" ? frases[+w.textContent] || "" : tipo === "str" || tipo === "e" || tipo === "b" ? w.textContent : tipo === "d" ? w.textContent.slice(0, 16) : { num: +w.textContent + (d1904 ? 1462 : 0), cru: +w.textContent };
+            });
+          });
+          return linhas;
+        });
+      });
+    });
+  }
+  function lerCsv(buf) {
+    var t; try { t = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { t = new TextDecoder("windows-1252").decode(buf); }
+    t = t.replace(/^\ufeff/, "");
+    var topo = t.slice(0, 2000).replace(/"[^"]*"/g, ""), sep = [";", ",", "\t"].sort(function (a, b) { return topo.split(b).length - topo.split(a).length; })[0], linhas = [], linha = [], c = "", dentro = false;
+    for (var i = 0; i < t.length; i++) { var x = t[i];
+      if (dentro) { if (x === '"') { if (t[i + 1] === '"') { c += x; i++; } else dentro = false; } else c += x; }
+      else if (x === '"' && !c) dentro = true; else if (x === sep) { linha.push(c); c = ""; } else if (x === "\n" || x === "\r") { if (x === "\r" && t[i + 1] === "\n") i++; linha.push(c); linhas.push(linha); linha = []; c = ""; } else c += x;
+    }
+    if (c || linha.length) { linha.push(c); linhas.push(linha); }
+    return [linhas];
+  }
+  function limpo(x) { return x == null || typeof x === "object" ? (x ? String(x.cru) : "") : String(x).replace(/\s+/g, " ").trim(); }
+  function dois(n) { return String(n).padStart(2, "0"); }
+  function lerData(x) {
+    if (x && typeof x === "object") return x.num > 20000 && x.num < 80000 ? new Date(Math.floor(x.num) * 864e5 - 2209161600000).toISOString().slice(0, 10) : null;
+    var t = limpo(x).replace(/^[^\d,]{2,14},?\s*(?=\d)/, ""), m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}|\d{2})(?!\d)/.exec(t), n = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(t);
+    var y = m ? [m[3].length === 2 ? "20" + m[3] : m[3], dois(m[2]), dois(m[1])] : n ? [n[1], dois(n[2]), dois(n[3])] : null; if (!y) return null;
+    y = y.join("-"); var c = new Date(y + "T12:00:00Z"); return !isNaN(c) && c.toISOString().slice(0, 10) === y ? y : null;
+  }
+  // "09:00", "9h30", "09:00 - 10:30" ou a fração de dia do Excel
+  function lerHora(x) {
+    if (x && typeof x === "object") { var q = Math.round((x.cru % 1) * 1440); return x.cru >= 0 && q < 1440 ? [dois(Math.floor(q / 60)) + ":" + dois(q % 60), null] : null; }
+    var h = (limpo(x).match(/\d{1,2}\s*(?:[:h]\s*\d{2}(?::\d{2})?|h(?!\s*\d))/gi) || []).map(function (t) { var p = t.split(/[:h]/i); return +p[0] < 24 && +(p[1] || 0) < 60 ? dois(+p[0]) + ":" + dois(+(p[1] || 0)) : null; });
+    return h.length && h[0] ? [h[0], h[1] || null] : null;
+  }
+  // Zero é cortesia; vazio (null) é "sem preço"; NaN é o que não dá para ler
+  function lerValor(x) { if (x && typeof x === "object") return x.cru >= 0 ? Math.round(x.cru * 100) / 100 : NaN; var t = limpo(x).replace(/^R\$\s*/i, ""), v; if (t === "" || t === "-") return null; v = dinheiro(t); return v == null ? NaN : v; }
+  function entender(folhas) {
+    for (var f = 0; f < folhas.length; f++) for (var i = 0; i < Math.min(30, folhas[f].length); i++) {
+      var nomes = [].map.call(Array.from(folhas[f][i] || []), function (c) { return codigo(limpo(c)).replace(/-/g, ""); }), col = {};
+      Object.keys(COLUNAS).forEach(function (k) { COLUNAS[k].some(function (n) { var j = nomes.indexOf(n); if (j >= 0) col[k] = j; return j >= 0; }); });
+      if (col.data == null || col.hora == null || col.cliente == null || col.servicos == null) continue;
+      // O Minha Agenda separa com vírgula colada ("Corte,Barba"), e o nome de um serviço pode ter vírgula com espaço ("Corte, barba e sobrancelha")
+      var linhas = [], colada = folhas[f].some(function (l, n) { return n > i && /,\S/.test(limpo(l[col.servicos])); });
+      folhas[f].forEach(function (l, n) {
+        if (n <= i || !Array.from(l).some(function (c) { return limpo(c); })) return;
+        var h = lerHora(l[col.hora]), dia = lerData(l[col.data]), valor = col.valor == null ? null : lerValor(l[col.valor]);
+        linhas.push({ n: n + 1, prof: col.profissional == null ? "" : limpo(l[col.profissional]), dia: dia, ini: h && h[0], fim: h && h[1], cliente: limpo(l[col.cliente]), servicos: limpo(l[col.servicos]).split(colada ? /,(?=\S)/ : ",").map(function (t) { return t.trim(); }).filter(Boolean), valor: valor, situacao: col.situacao == null ? "" : limpo(l[col.situacao]).slice(0, 60),
+          motivo: !dia || !h ? "data" : valor !== valor ? "valor" : null });
+      });
+      if (!linhas.length) recusar("A planilha tem o cabeçalho, mas nenhum horário.");
+      if (linhas.length > 5000) recusar("São " + linhas.length + " linhas, e o limite é 5.000 por vez. Exporte um período menor.");
+      return linhas;
+    }
+    recusar("Não achei as colunas Data, Horário, Cliente e Serviço(s). Confira se é o relatório de agendamentos.");
+  }
+  function abrirPlanilha(arq) {
+    var v = vez; imp = { nome: arq.name, lendo: true, aviso: "" }; var x = imp; desenhar();
+    return (arq.size > 15e6 ? Promise.reject({ aviso: "Esse arquivo passa de 15 MB. Exporte um período menor." }) : /\.(xlsx|csv|txt)$/i.test(arq.name) ? arq.arrayBuffer() : Promise.reject({ aviso: /\.xls$/i.test(arq.name) ? "Esse é o Excel antigo (.xls). Abra e salve como .xlsx ou CSV." : "Escolha um arquivo .xlsx ou .csv." }))
+      .then(function (buf) { var b = new Uint8Array(buf); return b[0] === 80 && b[1] === 75 ? lerXlsx(buf) : lerCsv(buf); }).then(function (folhas) {
+        if (imp !== x || !d) return;
+        x.linhas = entender(folhas); x.profs = mapear(x.linhas.map(function (l) { return [l.prof]; }), d.profissionais); x.servs = mapear(x.linhas.map(function (l) { return l.servicos; }), d.servicos);
+        // Uma pessoa só na equipe, ou planilha sem a coluna: já escolhe
+        if (d.profissionais.length === 1) x.profs.forEach(function (m) { m.para = d.profissionais[0].codigo; });
+      }).catch(function (e) { if (imp !== x) return; imp = { erro: e.aviso || "Não consegui ler esse arquivo. Confira se ele abre no Excel." }; }).then(function () { if (imp && imp.lendo) imp.lendo = false; if (d && aba === "clientes" && cli && cli.tela === "importar") desenhar(); });
+  }
+  // Cada texto da planilha vira um item do cadastro; nome igual (sem acento) já vem escolhido
+  function chaveTexto(t) { return codigo(t) || semAcento(t); }
+  function mapear(listas, cadastro) {
+    var conta = {}, ordem = [];
+    listas.forEach(function (l) { l.forEach(function (t) { var k = chaveTexto(t); if (!conta["=" + k]) { conta["=" + k] = { texto: t, vezes: 0, chave: k }; ordem.push(conta["=" + k]); } conta["=" + k].vezes++; }); });
+    ordem.forEach(function (m) { var iguais = cadastro.filter(function (c) { return chaveTexto(c.nome) === m.chave; }); m.para = iguais.length === 1 ? iguais[0].codigo : ""; m.sozinho = !!m.para; });
+    return ordem.sort(function (a, b) { return b.vezes - a.vezes; });
+  }
+  function linhasParaEnviar() {
+    function de(mapa) { var o = {}; mapa.forEach(function (m) { o["=" + m.chave] = m.para; }); return function (t) { return o["=" + chaveTexto(t)]; }; }
+    var prof = de(imp.profs), serv = de(imp.servs), fora = [], vao = [];
+    imp.linhas.forEach(function (l) {
+      var cods = l.servicos.map(serv).filter(function (c, i, t) { return c && c !== "-" && t.indexOf(c) === i; }), motivo = l.motivo || (cods.length ? null : "servico");
+      if (motivo) fora.push({ n: l.n, motivo: motivo }); else vao.push({ n: l.n, profissional: prof(l.prof), inicio: l.dia + "T" + l.ini, fim: l.fim, cliente: l.cliente, servicos: cods, valor: l.valor, situacao: l.situacao });
+    });
+    return { vao: vao, fora: fora };
+  }
+  function importar(gravar, b) {
+    var x = imp, p = linhasParaEnviar(), v = vez; b.disabled = true; x.aviso = "";
+    if (!p.vao.length) { x.aviso = "Nenhuma linha dá para importar. Confira os serviços escolhidos."; return desenhar(); }
+    recado(gravar ? "Importando…" : "Conferindo…");
+    rpc("importar", { p_empresa: empresa, p_linhas: p.vao, p_gravar: gravar }).then(function (r) {
+      if (imp !== x || v !== vez) return;
+      if (!r.ok) { x.aviso = r.erro === "horario_ocupado" ? "A agenda mudou enquanto conferia. Faça o ensaio de novo." : ERROS[r.erro] || ERROS.falha; x.ensaio = null; recado(); return desenhar(); }
+      r.problemas = r.problemas.concat(p.fora).sort(function (a, c) { return a.n - c.n; }); r.linhas += p.fora.length;
+      if (gravar) { imp = { feito: r }; return carregar(quantosHorarios(r.novos) + (r.novos === 1 ? " importado." : " importados.")); }
+      x.ensaio = r; recado(); desenhar(); $("[data-ensaio]").focus({ preventScroll: true }); $("[data-ensaio]").scrollIntoView({ block: "start" });
+    }).catch(function (e) { if (imp !== x) return; b.disabled = false; x.ensaio = gravar ? null : x.ensaio; x.aviso = gravar ? "Não deu para confirmar se gravou. Faça o ensaio de novo: o que já entrou aparece como repetido e não duplica." : "Não foi possível conferir agora."; desenhar(); problema(e); });
+  }
+  function quantosHorarios(n) { return n === 1 ? "1 horário" : new Intl.NumberFormat("pt-BR").format(n) + " horários"; }
+  function escolhaMapa(m, opcoes, tipo, i) {
+    var c = escolha(m.texto || "Horários sem profissional", tipo + "-" + i, [["", "Escolha…"]].concat(opcoes), m.para, function () { m.para = this.value; imp.ensaio = null; imp.aviso = ""; desenhar(); var n = $("[name='" + tipo + "-" + i + "']"); if (n) n.focus({ preventScroll: true }); });
+    $("label", c).append(el("small", null, " (" + (m.vezes === 1 ? "1 vez" : m.vezes + " vezes") + ")")); if (!m.para) c.classList.add("falta"); return c;
+  }
+  function blocoMapa(titulo, mapa, opcoes, tipo) {
+    function linha(m) { return escolhaMapa(m, opcoes, tipo, mapa.indexOf(m)); }
+    var novos = mapa.filter(function (m) { return !m.sozinho; }), certos = mapa.filter(function (m) { return m.sozinho; });
+    return el("section", { class: "grupo", "data-mapa": tipo }, el("h3", null, titulo), novos.map(linha),
+      certos.length > 0 && el("details", { "data-certos": tipo, open: !!imp["certos-" + tipo], ontoggle: function () { if (imp && this.isConnected) imp["certos-" + tipo] = this.open; } }, el("summary", null, el("span", null, certos.length === 1 ? "1 reconhecido pelo nome" : certos.length + " reconhecidos pelo nome")), certos.map(linha)));
+  }
+  function listaProblemas(r) {
+    if (!r.problemas.length) return null;
+    var fora = r.linhas - r.novos;
+    return el("details", { "data-problemas": true }, el("summary", null, el("span", null, fora === 1 ? "1 linha fica de fora" : fora + " linhas ficam de fora")), el("ul", { class: "problemas" }, r.problemas.slice(0, 100).map(function (p) { return el("li", null, "Linha " + p.n + ": " + (MOTIVOS[p.motivo] || p.motivo) + "."); })), fora > 100 && el("p", { class: "nota" }, "Mostrando as 100 primeiras."));
+  }
+  function telaImportar() {
+    var trocar = el("label", { class: "botao leve arquivo" }, imp && imp.linhas ? "Trocar arquivo" : "Escolher planilha", el("input", { type: "file", name: "planilha", accept: ".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv", onchange: function () { if (this.files[0]) abrirPlanilha(this.files[0]); } }));
+    var topo = [el("p", { class: "nota" }, "Traga os horários de outra agenda. Serve o relatório de agendamentos do Minha Agenda, em Excel (.xlsx) ou CSV, ou uma planilha com data, hora, cliente, serviço e valor."),
+      el("p", { class: "nota" }, "A coluna Observação não é lida, porque pode ter dado de saúde. Ninguém recebe e-mail nem mensagem.")];
+    if (imp && imp.feito) { var f = imp.feito; return [el("section", { "data-feito": true }, el("h2", null, quantosHorarios(f.novos) + (f.novos === 1 ? " entrou" : " entraram") + " na Agenda"), el("p", null, f.clientes_novos === 1 ? "1 cliente novo, só por nome." : f.clientes_novos + " clientes novos, só por nome."), el("p", { class: "nota" }, "Quando alguém com o mesmo nome marcar pelo site, o painel pergunta se é a mesma pessoa."), listaProblemas(f)),
+      el("div", { class: "acoes" }, el("button", { type: "button", class: "botao", onclick: function () { imp = null; cli.tela = "todos"; desenhar(); $("[data-ver=todos]").focus(); } }, "Ver clientes"), el("button", { type: "button", class: "botao leve", onclick: function () { imp = null; desenhar(); $("[name=planilha]").focus(); } }, "Importar outra"))]; }
+    if (!imp || imp.erro) return topo.concat([imp && el("p", { class: "alerta", role: "alert" }, imp.erro), trocar]);
+    if (imp.lendo || !imp.linhas) return topo.concat([el("p", { role: "status" }, "Lendo a planilha…")]);
+    var faltam = imp.profs.concat(imp.servs).filter(function (m) { return !m.para; }).length, e = imp.ensaio;
+    var previa = el("section", { class: "grupo", "data-previa": true }, el("h2", null, imp.nome), el("p", null, quantosHorarios(imp.linhas.length) + " na planilha. Os primeiros:"), el("ul", { class: "previa" }, imp.linhas.slice(0, 3).map(function (l) {
+      return el("li", null, el("b", null, l.cliente || "Sem nome"), el("small", null, (l.dia ? l.dia.split("-").reverse().join("/") : "data?") + " " + (l.ini || "hora?") + (l.fim ? " às " + l.fim : "") + " · " + (l.servicos.join(" + ") || "sem serviço") + " · " + (l.valor == null ? "sem preço" : l.valor !== l.valor ? "valor?" : reais(l.valor))));
+    })), trocar);
+    var fim = !e ? [faltam > 0 && el("p", { class: "nota" }, faltam === 1 ? "Falta escolher 1 item acima." : "Faltam escolher " + faltam + " itens acima."), imp.aviso && el("p", { class: "alerta", role: "alert" }, imp.aviso), el("button", { type: "button", class: "botao", "data-ensaiar": true, disabled: faltam > 0, onclick: function () { importar(false, this); } }, "Fazer o ensaio"), el("p", { class: "nota" }, "O ensaio mostra o que entraria, sem gravar nada.")]
+      : [el("section", { class: "grupo", "data-ensaio": true, tabindex: "-1" }, el("h2", null, "Ensaio: nada foi gravado ainda"), valores([["Entram na Agenda", 0, quantosHorarios(e.novos)], ["Já passaram: compareceu", 0, String(e.compareceu)], ["Desses, cortesia (preço zero)", 0, String(e.cortesias)], ["Já passaram: faltou", 0, String(e.faltas)], ["Cancelados", 0, String(e.cancelados)], ["Ainda vão acontecer", 0, String(e.futuros)], ["Clientes novos", 0, String(e.clientes_novos)], ["Valor de quem compareceu", e.valor]]),
+          e.encaixes > 0 && el("p", { class: "nota" }, (e.encaixes === 1 ? "1 horário cai" : e.encaixes + " horários caem") + " em cima de outro da mesma pessoa da equipe e " + (e.encaixes === 1 ? "entra" : "entram") + " como encaixe."), e.futuros > 0 && el("p", { class: "nota" }, "Os que ainda vão acontecer passam a ocupar a agenda do site."), listaProblemas(e),
+          el("div", { class: "acoes" }, el("button", { type: "button", class: "botao", "data-gravar": true, disabled: !e.novos, onclick: function () { importar(true, this); } }, e.novos ? "Importar " + quantosHorarios(e.novos) : "Nada novo para importar"), el("button", { type: "button", class: "botao leve", onclick: function () { imp.ensaio = null; desenhar(); $("[data-ensaiar]").focus(); } }, "Voltar")))];
+    return e ? fim : [previa, blocoMapa("Profissionais", imp.profs, d.profissionais.map(function (p) { return [p.codigo, p.nome + (p.ativo ? "" : " (desligado)")]; }), "prof-imp"),
+      blocoMapa("Serviços", imp.servs, [["-", "Deixar este de fora"]].concat(d.servicos.map(function (s) { return [s.codigo, s.nome + (s.ativo ? "" : " (desligado)")]; })), "serv-imp")].concat(fim);
   }
 
   /* ---------- Relatórios ---------- */
@@ -1040,8 +1217,8 @@
         return el("li", null, el("span", { class: "nome" }, l[0], el("small", null, l[1])), el("span", { class: "quanto" }, el("b", null, reais(l[2])), el("small", null, porCento(receita ? l[2] / receita * 100 : 0))), barra);
       }));
     }
-    var formas = ["pix", "dinheiro", "credito", "debito", "cortesia", "maquina"].map(function (k) { var f = x.formas.filter(function (y) { return y.forma === k; })[0]; return [FORMAS[k], f ? f.atendimentos : 0, f ? +f.valor : 0, k]; })
-      .filter(function (l) { return l[3] !== "maquina" || l[1]; }).sort(function (p, q) { return q[2] - p[2]; }).map(function (l) { return [l[0], l[1] === 1 ? "1 atendimento" : l[1] + " atendimentos", l[2]]; });
+    var formas = ["pix", "dinheiro", "credito", "debito", "cortesia", "maquina", "importado"].map(function (k) { var f = x.formas.filter(function (y) { return y.forma === k; })[0]; return [FORMAS[k], f ? f.atendimentos : 0, f ? +f.valor : 0, k]; })
+      .filter(function (l) { return (l[3] !== "maquina" && l[3] !== "importado") || l[1]; }).sort(function (p, q) { return q[2] - p[2]; }).map(function (l) { return [l[0], l[1] === 1 ? "1 atendimento" : l[1] + " atendimentos", l[2]]; });
     var servicos = x.servicos.map(function (s) { return [s.nome, s.quantidade + (s.extras ? (s.quantidade === 1 ? " item" : " itens") : s.quantidade === 1 ? " vez" : " vezes"), +s.valor]; }), corta = servicos.length > 5 && !rel.todos;
     return [
       x.atual && x.futuros.horarios > 0 && el("div", { class: "marcas" }, el("label", null, el("input", { type: "checkbox", name: "futuros", checked: rel.futuros, onchange: function () { rel.futuros = this.checked; desenhar(); $("[name=futuros]").focus(); } }), "Incluir " + (x.futuros.horarios === 1 ? "1 horário futuro" : "os " + x.futuros.horarios + " horários futuros") + " do mês (projeção)")),

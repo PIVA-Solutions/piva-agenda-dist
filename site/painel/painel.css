@@ -204,3 +204,17 @@ textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(
 .observacoes { margin: 10px 0 12px; white-space: pre-line; overflow-wrap: anywhere; }
 [data-achados] [data-mais] { margin-top: 16px; }
 [data-achados][aria-busy] article { opacity: .6; }
+
+/* Importar horários e desfazer união (PIVA-08, Fase 3) */
+.arquivo { position: relative; display: inline-flex; align-items: center; margin-top: 14px; cursor: pointer; }
+.arquivo input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.arquivo:focus-within { outline: 3px solid currentColor; outline-offset: 2px; }
+.clientes h3 { margin: 0 0 4px; font-size: 18px; }
+.clientes h2 { overflow-wrap: anywhere; }
+.campo.falta select { border-width: 2px; border-color: var(--pa-destaque); }
+.previa, .problemas { margin: 8px 0; padding: 0; list-style: none; }
+.previa li, .problemas li { padding: 8px 0; border-bottom: 1px solid var(--pa-borda); overflow-wrap: anywhere; }
+.previa small { display: block; }
+.clientes [data-ensaio] .acoes, .clientes [data-feito] + .acoes { margin-top: 16px; gap: 10px; }
+.uniao { margin-top: 10px; }
+.clientes [data-certos] > summary span, .clientes [data-problemas] > summary span { color: var(--pa-destaque); text-decoration: underline; text-underline-offset: 3px; }
