@@ -157,3 +157,13 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .vales li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--pa-borda); }
 [data-comissoes] .tabela input { width: 7rem; min-height: 40px; }
 @media (min-width: 900px) { .grade { --pa-linha-grade: 1.9rem; } }
+
+/* Clientes (PIVA-08): retornos e sumidos */
+.clientes { max-width: 720px; }
+.clientes .vazio { margin-top: 22px; font-weight: 600; }
+.cliente .dias { color: var(--pa-texto); font-size: 14px; line-height: 1.2; }
+.cliente .dias b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+.cliente[hidden] { display: none; }
+.mensagem { grid-column: 1 / -1; padding: 0 0 8px; }
+.mensagem .botao { margin-top: 12px; }
+textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--pa-campo-borda); border-radius: var(--pa-raio-campo); background: var(--pa-campo); color: inherit; font: inherit; resize: vertical; }

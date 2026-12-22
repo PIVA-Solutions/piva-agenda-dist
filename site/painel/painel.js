@@ -24,6 +24,8 @@
   var rep = null, periodo = null, acessos = null, novoLink = null, buscando = {}, convite = null;
   // Paridade (Fase 4 da Agenda): só aparece quando o banco diz que está ligada na empresa (pa_painel_paridade)
   var par = null, fin = null, aberto = "", vista = "lista";
+  // Clientes (PIVA-08, Fase 1): mesma flag da paridade, só para a dona
+  var cli = null, pedidoCli = 0;
   try { vista = localStorage.getItem(GUARDA + "-vista") || "lista"; } catch (e) { /* fica a lista */ }
   try { sessao = JSON.parse(localStorage.getItem(GUARDA)); } catch (e) { /* sem armazenamento: pede a senha a cada visita */ }
 
@@ -160,7 +162,7 @@
     if (sessao) fetch(URL_API + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso } }).catch(function () { /* a sessão local já foi apagada */ });
     sair();
   });
-  function zerar() { d = null; par = null; fin = null; aberto = ""; filtro = ""; aba = "agenda"; rep = null; acessos = null; novoLink = null; periodo = null; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
+  function zerar() { d = null; par = null; fin = null; cli = null; aberto = ""; filtro = ""; aba = "agenda"; rep = null; acessos = null; novoLink = null; periodo = null; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
   function entrar() {
     dentro(true); recado("Carregando…");
     return rpc("empresas").then(function (lista) {
@@ -185,7 +187,7 @@
     var n = ++vez; recado(texto || "Carregando…");
     return Promise.all([rpc("agenda", { p_empresa: empresa, p_de: mes + "-01", p_dias: diasDoMes(mes) }), rpc("paridade", { p_empresa: empresa }).catch(function () { return null; })]).then(function (x) {
       var r = x[0]; if (n !== vez) return;
-      d = r; rep = null; fin = null; acessos = null; par = x[1] && x[1].ativo === true ? x[1] : null; if (!par && aba === "financeiro") aba = "agenda"; if (!dona() && aba !== "repasse") aba = "agenda";
+      d = r; rep = null; fin = null; acessos = null; if (cli) { cli.lista = null; cli.erro = ""; } par = x[1] && x[1].ativo === true ? x[1] : null; if (!par && (aba === "financeiro" || aba === "clientes")) aba = "agenda"; if (!dona() && aba !== "repasse") aba = "agenda";
       $("[data-nome]").textContent = r.nome; $("[data-demo]").hidden = r.ambiente === "producao"; $("[data-suspensa]").hidden = r.status === "ativo";
       desenhar(); recado(texto);
     }).catch(function (e) { if (n === vez) problema(e); });
@@ -239,7 +241,7 @@
 
   /* ---------- Telas ---------- */
   function desenhar() {
-    var abas = [["agenda", "Agenda"], ["repasse", "Repasse"]].concat(dona() ? [["servicos", "Serviços"], ["expediente", "Expediente"], ["equipe", "Equipe"]].concat(par ? [["financeiro", "Financeiro"]] : []) : []), nav = $("[data-abas]");
+    var abas = [["agenda", "Agenda"]].concat(par && dona() ? [["clientes", "Clientes"]] : [], [["repasse", "Repasse"]], dona() ? [["servicos", "Serviços"], ["expediente", "Expediente"], ["equipe", "Equipe"]].concat(par ? [["financeiro", "Financeiro"]] : []) : []), nav = $("[data-abas]");
     nav.hidden = abas.length < 2; nav.classList.toggle("muitas", abas.length > 4);
     nav.replaceChildren.apply(nav, abas.map(function (a) { return el("button", { type: "button", "aria-current": a[0] === aba ? "page" : null, onclick: function () { aba = a[0]; recado(); desenhar(); $("[aria-current]").focus(); } }, a[1]); }));
     tela.replaceChildren.apply(tela, [].concat(TELAS[aba]()).filter(Boolean));
@@ -258,6 +260,7 @@
   var TELAS = {
     repasse: function () { return par ? telaFinanceiro() : telaRepasse(); },
     financeiro: function () { return telaRegrasFinanceiras(); },
+    clientes: function () { return telaClientes(); },
     agenda: function () {
       var caixas = [], agora = hoje(), i, n, vazios = new Date(mes + "-01T12:00:00Z").getUTCDay(), total = marcadas(dia);
       for (i = 0; i < vazios; i++) caixas.push(el("span"));
@@ -282,7 +285,7 @@
             el("button", { type: "button", class: "texto", "data-hoje": true, onclick: verMes(0, "[data-hoje]") }, "Ir para hoje")),
           el("section", { "data-lista": true, "aria-live": "polite" }, el("h2", null, dia === agora ? "Hoje, " + nomeDia(dia).toLowerCase() : nomeDia(dia)), el("p", null, total ? quantos(total) + "." : "Nenhum horário marcado."), emGrade ? grade(dia) : itens.map(function (x) { return x[1]; }))),
         el("div", { class: "grupo" },
-          el("details", { class: "novo" }, el("summary", null, "+ Marcar um horário"), novoHorario()),
+          el("details", { class: "novo", "data-marcar": true }, el("summary", null, "+ Marcar um horário"), novoHorario()),
           el("details", { class: "novo" }, el("summary", null, "+ Bloquear um período"), form(function (f, c) {
             enviar(f, "bloquear", { p_profissional: c.prof.value, p_inicio: c.de.value + "T" + c.das.value, p_fim: c.ate.value + "T" + c.as.value, p_motivo: c.motivo.value }, "Período bloqueado.");
           }, "Bloquear", el("p", null, "Para férias, folga, almoço ou compromisso. Ninguém agenda nesse período."), escolha("Profissional", "prof", ativos(), filtro || null),
@@ -777,6 +780,92 @@
     return el("article", { class: "item bloqueio" }, el("time", null, varios ? "Vários" : hora(b.inicio), el("small", null, varios ? "dias" : "até " + hora(b.fim))), el("div", null, el("strong", null, "Bloqueado · " + b.profissional), varios && el("p", null, "De " + curto(b.inicio) + " até " + curto(b.fim)), b.motivo && el("p", null, b.motivo),
       el("button", { type: "button", class: "texto", onclick: function () { var x = this; x.disabled = true; rpc("desbloquear", { p_empresa: empresa, p_id: b.id }).then(function () { return carregar("Período liberado."); }).catch(function (e) { x.disabled = false; problema(e); }); } }, "Liberar")));
   }
+  /* ---------- Clientes: retornos e sumidos ---------- */
+  function telaClientes() {
+    if (!cli) cli = { tela: "retornos", servico: "", diasRetornos: 30, diasSumidos: 30, min: 1, busca: "", lista: null, erro: "" };
+    var retornos = cli.tela === "retornos", kDias = retornos ? "diasRetornos" : "diasSumidos", caixa = el("div", { class: "clientes", "data-clientes": cli.tela });
+    // Outro filtro: busca de novo e devolve o foco ao campo
+    function mudar(k, v, foco) { cli[k] = v; cli.lista = null; desenhar(); var n = $(foco); if (n) n.focus(); }
+    function numeroDe(campo, k, max) { var v = Math.round(+campo.value); if (!(v >= 1 && v <= max)) { campo.value = cli[k]; return; } if (v !== cli[k]) mudar(k, v, "[name=" + campo.name + "]"); }
+    var falta = retornos && !cli.servico;
+    if (!falta && !cli.lista && !cli.erro) buscarClientes();
+    var dias = campo(retornos ? "Depois de quantos dias" : "Último atendimento há", "dias", { type: "number", inputmode: "numeric", min: "1", max: "3650", value: String(cli[kDias]), onchange: function () { numeroDe(this, kDias, 3650); } }, retornos ? null : "(dias ou mais)");
+    caixa.append(
+      el("div", { class: "vista", role: "group", "aria-label": "Ver clientes" }, [["retornos", "Retornos"], ["sumidos", "Sumidos"]].map(function (v) {
+        return el("button", { type: "button", class: "texto", "data-ver": v[0], "aria-pressed": String(cli.tela === v[0]), onclick: function () { if (cli.tela !== v[0]) { cli.busca = ""; cli.erro = ""; mudar("tela", v[0], "[data-ver=" + v[0] + "]"); } } }, v[1]);
+      })),
+      el("p", { class: "nota" }, retornos ? "Quem já fez o serviço e está na hora de voltar. Quem já tem esse serviço marcado não aparece." : "Quem não vem há um tempo, contando qualquer serviço."),
+      el("div", { class: "linha" },
+        retornos && escolha("Serviço", "servico-retorno", [["", "Escolha o serviço"]].concat(d.servicos.map(function (s) { return [s.codigo, s.nome + (s.ativo ? "" : " (desligado)")]; })), cli.servico, function () { mudar("servico", this.value, "[name=servico-retorno]"); }),
+        dias,
+        !retornos && campo("Pelo menos", "min", { type: "number", inputmode: "numeric", min: "1", max: "9999", value: String(cli.min), onchange: function () { numeroDe(this, "min", 9999); } }, "(atendimentos)")));
+    if (falta) caixa.append(el("p", { class: "vazio" }, "Escolha o serviço para ver quem está na hora de voltar."));
+    else if (cli.erro) caixa.append(el("p", { class: "alerta" }, cli.erro), el("button", { type: "button", class: "texto", onclick: function () { cli.erro = ""; desenhar(); } }, "Tentar de novo"));
+    else if (!cli.lista) caixa.append(el("p", { role: "status" }, "Procurando clientes…"));
+    else if (!cli.lista.length) caixa.append(el("p", { class: "vazio" }, "Ninguém com esses filtros."), el("p", { class: "nota" }, "Só entra quem teve o atendimento registrado na Agenda como “compareceu”."));
+    else caixa.append.apply(caixa, listaClientes());
+    return [caixa];
+  }
+  function buscarClientes() {
+    var n = ++pedidoCli, v = vez, c = cli;
+    (c.tela === "retornos" ? rpc("retornos", { p_empresa: empresa, p_servico: c.servico, p_dias: c.diasRetornos }) : rpc("sumidos", { p_empresa: empresa, p_dias: c.diasSumidos, p_min: c.min })).then(function (r) {
+      if (n !== pedidoCli || v !== vez || c !== cli) return;
+      if (r.ok) c.lista = r.clientes; else c.erro = ERROS[r.erro] || ERROS.falha;
+      if (aba === "clientes") trocarSemPerderFoco();
+    }).catch(function (e) {
+      if (n !== pedidoCli || v !== vez || c !== cli) return;
+      c.erro = "Não foi possível buscar os clientes."; if (aba === "clientes") trocarSemPerderFoco(); problema(e);
+    });
+  }
+  function trocarSemPerderFoco() {
+    var a = document.activeElement, s = tela.contains(a) ? (a.name ? "[name=" + a.name + "]" : a.dataset.ver ? "[data-ver=" + a.dataset.ver + "]" : "") : "";
+    desenhar(); if (s && $(s, tela)) $(s, tela).focus();
+  }
+  function semAcento(t) { return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+  function quantasPessoas(n) { return n === 1 ? "1 pessoa" : n + " pessoas"; }
+  function listaClientes() {
+    var linhas = cli.lista.map(function (c) { return [semAcento(c.nome), cartaoCliente(c)]; }), conta = el("p", { class: "nota", role: "status" });
+    function filtrar() {
+      var q = semAcento(cli.busca.trim()), n = 0;
+      linhas.forEach(function (l) { l[1].hidden = l[0].indexOf(q) < 0; if (!l[1].hidden) n++; });
+      conta.textContent = q && !n ? "Ninguém com esse nome nesta lista." : quantasPessoas(n) + ", de quem está há mais dias para quem está há menos." + (cli.lista.length >= 500 ? " A lista mostra no máximo 500: aumente os dias para ver menos gente." : "");
+    }
+    var busca = campo("Buscar por nome", "busca", { type: "search", value: cli.busca, oninput: function () { cli.busca = this.value; filtrar(); } });
+    filtrar();
+    return [busca, conta].concat(linhas.map(function (l) { return l[1]; }));
+  }
+  function cartaoCliente(c) {
+    var vezes = c.atendimentos === 1 ? "1 atendimento" : c.atendimentos + " atendimentos", caixa;
+    caixa = el("article", { class: "item cliente" }, el("p", { class: "dias" }, el("b", null, String(c.dias)), c.dias === 1 ? " dia" : " dias"), el("div", null, el("strong", null, c.nome),
+      el("p", null, "Último atendimento: " + formato({ weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }, c.ultimo)), el("p", null, vezes + (cli.tela === "retornos" ? " desse serviço" : " no total")),
+      c.proximo && el("p", { class: "selo" }, "Já marcou para " + formato({ day: "2-digit", month: "2-digit" }, c.proximo) + (cli.tela === "retornos" ? " (outro serviço)" : "")),
+      el("div", { class: "acoes" },
+        el("button", { type: "button", class: "texto", "aria-label": "Escrever para " + c.nome + " no WhatsApp", onclick: function () { var a = $(".mensagem", caixa); if (a) return a.remove(); caixa.append(mensagem(c)); $("textarea", caixa).focus(); } }, "WhatsApp"),
+        el("button", { type: "button", class: "texto", "aria-label": "Marcar horário para " + c.nome, onclick: function () { marcarPara(c); } }, "Marcar horário"))));
+    return caixa;
+  }
+  // O texto não cita o serviço: a mensagem pode ser lida por outra pessoa. Quem envia é a própria empresa, pelo WhatsApp dela.
+  function mensagem(c) {
+    var oi = "Oi, " + c.nome.trim().split(/\s+/)[0] + "! " + d.nome + " por aqui. ", id = "c" + (++serie), producao = d.ambiente === "producao";
+    var texto = el("textarea", { id: id, rows: "4", maxlength: "600", oninput: ligar });
+    texto.value = oi + (cli.tela === "retornos" ? "Já faz " + c.dias + (c.dias === 1 ? " dia" : " dias") + " do seu último atendimento. Quer marcar o próximo?" : "Faz um tempo que você não vem, e vai ser muito bom te ver de novo. Quer marcar um horário?");
+    // Em demonstração nada leva a número de terceiro
+    var abrir = producao ? el("a", { class: "botao", target: "_blank", rel: "noopener noreferrer" }, "Abrir no WhatsApp") : el("button", { type: "button", class: "botao", disabled: true }, "Abrir no WhatsApp");
+    function ligar() { if (producao) abrir.setAttribute("href", "https://wa.me/55" + c.telefone + "?text=" + encodeURIComponent(texto.value)); }
+    ligar();
+    return el("div", { class: "mensagem" }, el("div", { class: "campo" }, el("label", { for: id }, "Mensagem para " + c.nome), texto), abrir, !producao && el("p", { class: "nota" }, "Em demonstração, o WhatsApp não abre. Telefone: " + c.telefone + "."));
+  }
+  // Abre a marcação da aba Agenda já com a pessoa e, nos retornos, com o serviço
+  function marcarPara(c) {
+    var servico = cli.tela === "retornos" ? cli.servico : "";
+    aba = "agenda"; filtro = ""; desenhar();
+    var caixa = $("[data-marcar]"), f = $("form", caixa), x = f.elements, s = [].filter.call(f.querySelectorAll("input[name=servico]"), function (i) { return i.value === servico; })[0];
+    caixa.open = true; x.nome.value = c.nome; x.fone.value = c.telefone; if (x.dia.value < hoje()) x.dia.value = hoje();
+    if (s) { s.checked = true; s.dispatchEvent(new Event("change"));
+      var faz = d.servicos.filter(function (y) { return y.codigo === servico; })[0].profissionais; if (faz.length && faz.indexOf(x.prof.value) < 0 && [].some.call(x.prof.options, function (o) { return o.value === faz[0]; })) x.prof.value = faz[0]; }
+    recado("Escolha o dia e a hora para " + c.nome + "."); caixa.scrollIntoView({ block: "start" }); x.hora.focus({ preventScroll: true });
+  }
+
   function novoHorario() {
     var chave = crypto.randomUUID();
     return form(function (f, c) {
