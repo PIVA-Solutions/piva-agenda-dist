@@ -218,3 +218,29 @@ textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(
 .clientes [data-ensaio] .acoes, .clientes [data-feito] + .acoes { margin-top: 16px; gap: 10px; }
 .uniao { margin-top: 10px; }
 .clientes [data-certos] > summary span, .clientes [data-problemas] > summary span { color: var(--pa-destaque); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Despesas e Performance (PIVA-08, Fase 5) */
+.visoes { margin-bottom: 8px; }
+.visoes [aria-pressed="true"] { font-weight: 700; color: var(--pa-texto); }
+.total-despesas { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 14px 0; }
+.total-despesas b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.linha-despesa { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
+.linha-despesa h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; min-width: 0; }
+.linha-despesa b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.item.despesa { display: block; }
+.periodos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.periodos .botao { padding-inline: 6px; }
+.periodos [aria-pressed="true"] { border-color: var(--pa-destaque); background: var(--pa-destaque); color: var(--pa-destaque-texto); }
+.quadros.tres [data-quadro="lucro"] { grid-column: 1 / -1; }
+@media (min-width: 700px) { .quadros.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); } .quadros.tres [data-quadro="lucro"] { grid-column: auto; } }
+.relatorios [data-titulo] { margin: 20px 0 0; }
+.retro { margin-top: 28px; }
+.meses { margin: 8px 0 0; padding: 0; list-style: none; }
+.meses li { padding: 12px 0; border-bottom: 1px solid var(--pa-borda); }
+.meses li.sem { display: flex; justify-content: space-between; gap: 12px; }
+.meses li.ano { border-top: 2px solid var(--pa-texto); border-bottom: 0; }
+.meses dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0; }
+.meses dt { font-size: 13px; color: var(--pa-suave); }
+.meses dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.meses small { font-size: 13px; }
+.relatorios .ruim dd, .relatorios .ruim dd b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }

@@ -14,7 +14,7 @@
     sem_usuario: "Esse e-mail ainda não tem login.", email: "Confira o e-mail.", outra_empresa: "Esse login também é usado em outra empresa: a própria pessoa troca a senha por lá.",
     horario_bloqueado: "Esse período está bloqueado na agenda. Libere o bloqueio antes, se quiser usar.",
     maquininha_desligada: "A cobrança na maquininha não está ligada.", ja_registrado: "Este horário já tem pagamento registrado.", ja_cobrado: "A maquininha já recebeu o pagamento deste horário.",
-    falha_convite: "Não foi possível gerar o link. Tente de novo.", cliente_nao_encontrado: "Essa ficha mudou. Busque de novo.", nascimento: "Confira a data de nascimento.", observacoes_longas: "As observações das duas fichas juntas passam de 1.000 letras. Encurte uma delas antes de unir.",
+    falha_convite: "Não foi possível gerar o link. Tente de novo.", cliente_nao_encontrado: "Essa ficha mudou. Busque de novo.", despesa_nao_encontrada: "Essa despesa já foi apagada ou mudou.", nascimento: "Confira a data de nascimento.", observacoes_longas: "As observações das duas fichas juntas passam de 1.000 letras. Encurte uma delas antes de unir.",
     nao_disponivel: "Isso não está ligado nesta empresa.", sem_permissao: "Seu acesso não permite essa ação.", falha: "Não foi possível concluir. Tente de novo."
   };
   // "maquina" só existe em registro antigo, de antes de separar crédito e débito
@@ -192,7 +192,7 @@
     var n = ++vez; recado(texto || "Carregando…");
     return Promise.all([rpc("agenda", { p_empresa: empresa, p_de: mes + "-01", p_dias: diasDoMes(mes) }), rpc("paridade", { p_empresa: empresa }).catch(function () { return null; })]).then(function (x) {
       var r = x[0]; if (n !== vez) return;
-      d = r; rep = null; fin = null; acessos = null; if (cli) { cli.lista = null; cli.achados = null; cli.dados = null; cli.erro = ""; } if (rel) { rel.dados = null; rel.erro = ""; } par = x[1] && x[1].ativo === true ? x[1] : null; if (!par && ["financeiro", "clientes", "relatorios"].indexOf(aba) >= 0) aba = "agenda"; if (!dona() && aba !== "repasse") aba = "agenda";
+      d = r; rep = null; fin = null; acessos = null; if (cli) { cli.lista = null; cli.achados = null; cli.dados = null; cli.erro = ""; } if (rel) { rel.dados = null; rel.desp = null; rel.perf = null; rel.erro = ""; } par = x[1] && x[1].ativo === true ? x[1] : null; if (!par && ["financeiro", "clientes", "relatorios"].indexOf(aba) >= 0) aba = "agenda"; if (!dona() && aba !== "repasse") aba = "agenda";
       $("[data-nome]").textContent = r.nome; $("[data-demo]").hidden = r.ambiente === "producao"; $("[data-suspensa]").hidden = r.status === "ativo";
       desenhar(); recado(texto);
     }).catch(function (e) { if (n === vez) problema(e); });
@@ -1181,14 +1181,18 @@
   function porCento(v) { return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(v) + "%"; }
   function telaRelatorios() {
     var agora = hoje().slice(0, 7);
-    if (!rel) rel = { mes: agora, futuros: false, todos: false, dados: null, erro: "" };
+    if (!rel) rel = { tela: "mes", mes: agora, futuros: false, todos: false, dados: null, erro: "", mesDesp: agora, desp: null, novaAberta: false, ano: +agora.slice(0, 4), periodo: "mes", perf: null };
+    var visoes = el("div", { class: "acoes visoes", role: "group", "aria-label": "O que ver em Relatórios" }, [["mes", "Mês"], ["performance", "Performance"], ["despesas", "Despesas"]].map(function (v) {
+      return el("button", { type: "button", class: "texto", "data-rel": v[0], "aria-pressed": String(rel.tela === v[0]), onclick: function () { if (rel.tela === v[0]) return; rel.tela = v[0]; rel.erro = ""; pedidoRel++; desenhar(); $("[data-rel=" + v[0] + "]").focus(); } }, v[1]);
+    }));
+    if (rel.tela !== "mes") return [visoes].concat(rel.tela === "despesas" ? telaDespesas() : telaPerformance());
     function ir(k, alvo) { return function () { rel.mes = k ? mesMais(rel.mes, k) : agora; rel.dados = null; rel.erro = ""; rel.todos = false; desenhar(); var b = $(alvo); if (b && !b.disabled) b.focus(); else $("[data-r=a]").focus(); }; }
     var caixa = el("div", { class: "relatorios", "data-relatorio": rel.mes }, el("div", { class: "mes" }, el("button", { type: "button", "data-r": "a", "aria-label": "Mês anterior", onclick: ir(-1, "[data-r=a]") }, "‹"), el("h2", null, civil({ month: "long", year: "numeric" }, rel.mes + "-01")),
       el("button", { type: "button", "data-r": "p", "aria-label": "Próximo mês", disabled: rel.mes >= agora, onclick: ir(1, "[data-r=p]") }, "›")));
     if (rel.erro) caixa.append(el("p", { class: "alerta" }, rel.erro), el("button", { type: "button", class: "texto", onclick: function () { rel.erro = ""; desenhar(); } }, "Tentar de novo"));
     else if (!rel.dados) { buscarRelatorio(); caixa.append(el("p", { role: "status" }, "Somando o mês…")); }
     else caixa.append.apply(caixa, corpoRelatorio(rel.dados));
-    return [caixa];
+    return [visoes, caixa];
   }
   function buscarRelatorio() {
     var n = ++pedidoRel, v = vez, r = rel;
@@ -1231,6 +1235,88 @@
         servicos.length > 5 && el("button", { type: "button", class: "botao leve", "data-todos": true, onclick: function () { rel.todos = !rel.todos; desenhar(); $("[data-todos]").focus(); } }, rel.todos ? "Ver só os 5 primeiros" : "Ver todos (" + servicos.length + ")"),
         el("p", { class: "nota" }, "Quando o horário tem mais de um serviço, o valor pago é dividido pelo preço de cada um.")) : null
     ].filter(Boolean);
+  }
+
+  /* ---------- Despesas e Performance (PIVA-08, Fase 5) ---------- */
+  var FORMAS_DESPESA = [["", "Não informar"], ["pix", "Pix"], ["dinheiro", "Dinheiro"], ["debito", "Débito"], ["credito", "Crédito"], ["boleto", "Boleto"], ["transferencia", "Transferência"]];
+  // Busca uma visão de Relatórios; resposta atrasada ou de outra visão não entra
+  function buscarVisao(nome, corpo, guarda) {
+    var n = ++pedidoRel, v = vez, r = rel;
+    function chegou() { if (aba !== "relatorios") return; var a = document.activeElement, k = tela.contains(a) && (a.dataset.r ? "[data-r=" + a.dataset.r + "]" : a.dataset.rel ? "[data-rel=" + a.dataset.rel + "]" : ""); desenhar(); if (k) { var b = $(k); if (b) (b.disabled ? $("[data-r=a]") : b).focus(); } }
+    rpc(nome, Object.assign({ p_empresa: empresa }, corpo)).then(function (x) {
+      if (n !== pedidoRel || v !== vez || r !== rel) return;
+      if (x.ok) r[guarda] = x; else r.erro = ERROS[x.erro] || ERROS.falha;
+      chegou();
+    }).catch(function (e) { if (n !== pedidoRel || v !== vez || r !== rel) return; r.erro = "Não foi possível carregar agora."; chegou(); problema(e); });
+  }
+  function esperando(texto, buscarDeNovo) {
+    if (rel.erro) return [el("p", { class: "alerta" }, rel.erro), el("button", { type: "button", class: "texto", onclick: function () { rel.erro = ""; desenhar(); } }, "Tentar de novo")];
+    buscarDeNovo(); return [el("p", { role: "status" }, texto)];
+  }
+  function passador(titulo, antes, depois, limite, ir) {
+    function vai(k, b) { return function () { rel.erro = ""; ir(k); desenhar(); var x = $("[data-r=" + b + "]"); (x.disabled ? $("[data-r=a]") : x).focus(); }; }
+    return el("div", { class: "mes" }, el("button", { type: "button", "data-r": "a", "aria-label": antes, onclick: vai(-1, "a") }, "‹"), el("h2", null, titulo), el("button", { type: "button", "data-r": "p", "aria-label": depois, disabled: limite, onclick: vai(1, "p") }, "›"));
+  }
+  function telaDespesas() {
+    var x = rel.desp, caixa = el("div", { class: "relatorios", "data-despesas": rel.mesDesp }, passador(civil({ month: "long", year: "numeric" }, rel.mesDesp + "-01"), "Mês anterior", "Próximo mês", rel.mesDesp >= mesMais(hoje().slice(0, 7), 12), function (k) { rel.mesDesp = mesMais(rel.mesDesp, k); rel.desp = null; }));
+    if (rel.erro || !x) { caixa.append.apply(caixa, esperando("Buscando as despesas…", function () { buscarVisao("despesas", { p_mes: rel.mesDesp }, "desp"); })); return [caixa]; }
+    var total = +x.total, maior = x.por_categoria.reduce(function (t, c) { return Math.max(t, +c.valor); }, 0);
+    caixa.append(el("p", { class: "total-despesas" }, "Total do mês ", el("b", null, reais(total))),
+      el("details", { class: "novo", "data-nova": true, open: rel.novaAberta, ontoggle: function () { if (rel && this.isConnected) rel.novaAberta = this.open; } }, el("summary", null, "Lançar despesa"), formDespesa(null)));
+    if (!x.despesas.length) caixa.append(el("p", { class: "vazio" }, "Nenhuma despesa lançada neste mês."));
+    else {
+      if (x.por_categoria.length > 1) caixa.append(el("section", { class: "grupo", "data-categorias": true }, el("h2", null, "Por categoria"), el("ul", { class: "barras" }, x.por_categoria.map(function (c) {
+        var barra = el("span", { class: "barra", "aria-hidden": "true" }, el("i")); barra.firstChild.style.width = +c.valor / maior * 100 + "%";
+        return el("li", null, el("span", { class: "nome" }, c.categoria || "Sem categoria", el("small", null, c.quantidade === 1 ? "1 despesa" : c.quantidade + " despesas")), el("span", { class: "quanto" }, el("b", null, reais(+c.valor)), el("small", null, porCento(+c.valor / total * 100))), barra);
+      }))));
+      caixa.append(el("section", { class: "grupo", "data-lista": true }, el("h2", null, "Lançamentos"), x.despesas.map(cartaoDespesa)));
+    }
+    return [caixa];
+  }
+  function cartaoDespesa(e) {
+    var forma = FORMAS_DESPESA.filter(function (f) { return f[0] && f[0] === e.forma; })[0], caixa = el("article", { class: "item despesa", "data-despesa": e.id }, el("div", null, el("div", { class: "linha-despesa" }, el("h3", null, e.descricao), el("b", null, reais(+e.valor))),
+      el("p", null, [civil({ day: "2-digit", month: "2-digit" }, e.dia), e.categoria, forma && forma[1]].filter(Boolean).join(" · ")), e.obs && el("p", { class: "nota" }, e.obs),
+      el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": "Mudar " + e.descricao, onclick: function () { var f = $("form", caixa); if (f) return f.remove(); f = formDespesa(e); caixa.append(f); $("input", f).focus(); } }, "Mudar"),
+        el("button", { type: "button", class: "texto perigo", "aria-label": "Apagar " + e.descricao, onclick: function () {
+          var b = this; if (!window.confirm("Apagar “" + e.descricao + "”, de " + reais(+e.valor) + "? Ela sai das contas.")) return;
+          b.disabled = true; rpc("apagar_despesa", { p_empresa: empresa, p_id: e.id }).then(function (r) { return carregar(r.ok ? "Despesa apagada." : ERROS[r.erro] || ERROS.falha); }).catch(function (x) { b.disabled = false; problema(x); });
+        } }, "Apagar"))));
+    return caixa;
+  }
+  function formDespesa(e) {
+    var id = e ? e.id : crypto.randomUUID(), lista = "cat" + (++serie), h = hoje(), padrao = rel.mesDesp === h.slice(0, 7) ? h : rel.mesDesp + "-01";
+    return form(function (f, c) {
+      var v = dinheiro(c.valor.value), desc = c.descricao.value.trim(), erro = $(".erro", f);
+      if (desc.length < 2) { erro.textContent = "Escreva o que foi. Exemplo: Conta de luz."; return c.descricao.focus(); }
+      if (!v) { erro.textContent = "Confira o valor. Exemplo: 45,00."; return c.valor.focus(); }
+      if (!c.dia.value) { erro.textContent = "Escolha o dia."; return c.dia.focus(); }
+      enviar(f, "salvar_despesa", { p_id: id, p_dia: c.dia.value, p_descricao: desc, p_valor: v, p_categoria: c.categoria.value.trim() || null, p_forma: c.forma.value || null, p_obs: c.obs.value.trim() || null }, (e ? "Despesa atualizada: " : "Despesa lançada: ") + desc + ", " + reais(v) + ".", function () { rel.mesDesp = c.dia.value.slice(0, 7); });
+    }, e ? "Salvar" : "Lançar", el("div", { class: "linha" }, campo("O que foi", "descricao", { maxlength: "120", value: e && e.descricao }), campo("Valor em reais", "valor", { inputmode: "decimal", value: e && (+e.valor).toFixed(2).replace(".", ",") }), campo("Dia", "dia", { type: "date", value: e ? e.dia : padrao })),
+      el("div", { class: "linha" }, campo("Categoria", "categoria", { maxlength: "40", list: lista, value: e && e.categoria }, "(opcional)"), escolha("Forma de pagamento", "forma", FORMAS_DESPESA, e && e.forma || ""), campo("Observação", "obs", { maxlength: "300", value: e && e.obs }, "(opcional)")),
+      el("datalist", { id: lista }, rel.desp.categorias.map(function (c) { return el("option", { value: c }); })));
+  }
+  function plural(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
+  function telaPerformance() {
+    var x = rel.perf, h = hoje(), caixa = el("div", { class: "relatorios", "data-performance": rel.ano });
+    function espera() { return esperando("Somando o ano…", function () { buscarVisao("performance", { p_ano: rel.ano }, "perf"); }); }
+    if (!x) { caixa.append.apply(caixa, espera()); return [caixa]; }
+    var ant = mesMais(h.slice(0, 7), -1), opcoes = [["mes", "Este mês", civil({ month: "long", year: "numeric" }, h)], ["anterior", "Mês anterior", civil({ month: "long", year: "numeric" }, ant + "-01")], ["este_ano", "Este ano", h.slice(0, 4)]], op = opcoes.filter(function (o) { return o[0] === rel.periodo; })[0], n = x[rel.periodo];
+    function quadro(rotulo, k, valor, ruim) { return el("div", { class: "quadro" + (ruim ? " ruim" : ""), "data-quadro": k }, el("dt", null, rotulo), el("dd", null, el("b", null, valor))); }
+    caixa.append(el("div", { class: "periodos", role: "group", "aria-label": "Período" }, opcoes.map(function (o) { return el("button", { type: "button", class: "botao leve", "data-periodo": o[0], "aria-pressed": String(rel.periodo === o[0]), onclick: function () { rel.periodo = o[0]; desenhar(); $("[data-periodo=" + o[0] + "]").focus(); } }, o[1]); })),
+      el("h2", { "data-titulo": true }, op[2]),
+      el("dl", { class: "quadros tres" }, quadro("Receita", "receita", reais(+n.receita)), quadro("Despesa", "despesa", reais(+n.despesa)), quadro("Lucro", "lucro", reais(+n.lucro), +n.lucro < 0)),
+      el("dl", { class: "quadros" }, quadro("Dias trabalhados", "dias", String(n.dias)), quadro("Atendimentos", "atendimentos", String(n.atendimentos)), quadro("Clientes atendidos", "clientes", String(n.clientes)), quadro("Horas atendidas", "minutos", duracaoTexto(n.minutos))),
+      el("p", { class: "nota" }, "Lucro é a receita menos as despesas lançadas. Repasse da equipe, vales e taxas do cartão só entram se você lançar como despesa."),
+      el("section", { class: "retro", "data-retro": true }, passador("Retrospectiva de " + rel.ano, "Ano anterior", "Próximo ano", rel.ano >= +h.slice(0, 4), function (k) { rel.ano += k; }),
+        // Trocar o ano só recarrega a retrospectiva
+        rel.erro || x.ano !== rel.ano ? espera() : el("ul", { class: "meses" }, x.meses.map(function (m) { return linhaRetro(civil({ month: "long" }, m.mes + "-01"), m, m.mes > h.slice(0, 7)); }).concat([linhaRetro("Ano todo", x.total, false, true)]))));
+    return [caixa];
+  }
+  function linhaRetro(nome, m, falta, total) {
+    var vazio = !m.atendimentos && !+m.despesa;
+    if (vazio && !total) return el("li", { class: "sem" }, el("b", null, nome), el("small", null, falta ? "Ainda não chegou" : "Sem movimento"));
+    return el("li", { class: total ? "ano" : "" }, el("b", null, nome), el("dl", null, [["Receita", m.receita], ["Despesa", m.despesa], ["Lucro", m.lucro]].map(function (c) { return el("div", { class: c[0] === "Lucro" && +c[1] < 0 ? "ruim" : "" }, el("dt", null, c[0]), el("dd", null, reais(+c[1]))); })),
+      el("small", null, [plural(m.dias, "dia", "dias"), plural(m.atendimentos, "atendimento", "atendimentos"), plural(m.clientes, "cliente", "clientes"), duracaoTexto(m.minutos)].join(" · ")));
   }
 
   function novoHorario() {
