@@ -17,7 +17,7 @@
     falha_convite: "Não foi possível gerar o link. Tente de novo.", nao_disponivel: "Isso não está ligado nesta empresa.", sem_permissao: "Seu acesso não permite essa ação.", falha: "Não foi possível concluir. Tente de novo."
   };
   // "maquina" só existe em registro antigo, de antes de separar crédito e débito
-  var FORMAS = { credito: "Crédito", debito: "Débito", pix: "Pix", dinheiro: "Dinheiro", maquina: "Máquina (sem detalhe)" };
+  var FORMAS = { credito: "Crédito", debito: "Débito", pix: "Pix", dinheiro: "Dinheiro", maquina: "Máquina (sem detalhe)", cortesia: "Cortesia" };
   montar();
   var $ = function (s, r) { return (r || document).querySelector(s); }, tela = $("[data-tela]");
   var sessao = null, renovando = null, empresa = "", d = null, aba = "agenda", filtro = "", dia = "", mes = "", vez = 0, serie = 0;
@@ -26,6 +26,8 @@
   var par = null, fin = null, aberto = "", vista = "lista";
   // Clientes (PIVA-08, Fase 1): mesma flag da paridade, só para a dona
   var cli = null, pedidoCli = 0;
+  // Relatórios (PIVA-08, Fase 4): idem
+  var rel = null, pedidoRel = 0;
   try { vista = localStorage.getItem(GUARDA + "-vista") || "lista"; } catch (e) { /* fica a lista */ }
   try { sessao = JSON.parse(localStorage.getItem(GUARDA)); } catch (e) { /* sem armazenamento: pede a senha a cada visita */ }
 
@@ -162,7 +164,7 @@
     if (sessao) fetch(URL_API + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso } }).catch(function () { /* a sessão local já foi apagada */ });
     sair();
   });
-  function zerar() { d = null; par = null; fin = null; cli = null; aberto = ""; filtro = ""; aba = "agenda"; rep = null; acessos = null; novoLink = null; periodo = null; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
+  function zerar() { d = null; par = null; fin = null; cli = null; rel = null; aberto = ""; filtro = ""; aba = "agenda"; rep = null; acessos = null; novoLink = null; periodo = null; tela.replaceChildren(); mes = hoje().slice(0, 7); dia = hoje(); }
   function entrar() {
     dentro(true); recado("Carregando…");
     return rpc("empresas").then(function (lista) {
@@ -187,7 +189,7 @@
     var n = ++vez; recado(texto || "Carregando…");
     return Promise.all([rpc("agenda", { p_empresa: empresa, p_de: mes + "-01", p_dias: diasDoMes(mes) }), rpc("paridade", { p_empresa: empresa }).catch(function () { return null; })]).then(function (x) {
       var r = x[0]; if (n !== vez) return;
-      d = r; rep = null; fin = null; acessos = null; if (cli) { cli.lista = null; cli.erro = ""; } par = x[1] && x[1].ativo === true ? x[1] : null; if (!par && (aba === "financeiro" || aba === "clientes")) aba = "agenda"; if (!dona() && aba !== "repasse") aba = "agenda";
+      d = r; rep = null; fin = null; acessos = null; if (cli) { cli.lista = null; cli.erro = ""; } if (rel) { rel.dados = null; rel.erro = ""; } par = x[1] && x[1].ativo === true ? x[1] : null; if (!par && ["financeiro", "clientes", "relatorios"].indexOf(aba) >= 0) aba = "agenda"; if (!dona() && aba !== "repasse") aba = "agenda";
       $("[data-nome]").textContent = r.nome; $("[data-demo]").hidden = r.ambiente === "producao"; $("[data-suspensa]").hidden = r.status === "ativo";
       desenhar(); recado(texto);
     }).catch(function (e) { if (n === vez) problema(e); });
@@ -241,7 +243,7 @@
 
   /* ---------- Telas ---------- */
   function desenhar() {
-    var abas = [["agenda", "Agenda"]].concat(par && dona() ? [["clientes", "Clientes"]] : [], [["repasse", "Repasse"]], dona() ? [["servicos", "Serviços"], ["expediente", "Expediente"], ["equipe", "Equipe"]].concat(par ? [["financeiro", "Financeiro"]] : []) : []), nav = $("[data-abas]");
+    var abas = [["agenda", "Agenda"]].concat(par && dona() ? [["clientes", "Clientes"], ["relatorios", "Relatórios"]] : [], [["repasse", "Repasse"]], dona() ? [["servicos", "Serviços"], ["expediente", "Expediente"], ["equipe", "Equipe"]].concat(par ? [["financeiro", "Financeiro"]] : []) : []), nav = $("[data-abas]");
     nav.hidden = abas.length < 2; nav.classList.toggle("muitas", abas.length > 4);
     nav.replaceChildren.apply(nav, abas.map(function (a) { return el("button", { type: "button", "aria-current": a[0] === aba ? "page" : null, onclick: function () { aba = a[0]; recado(); desenhar(); $("[aria-current]").focus(); } }, a[1]); }));
     tela.replaceChildren.apply(tela, [].concat(TELAS[aba]()).filter(Boolean));
@@ -261,6 +263,7 @@
     repasse: function () { return par ? telaFinanceiro() : telaRepasse(); },
     financeiro: function () { return telaRegrasFinanceiras(); },
     clientes: function () { return telaClientes(); },
+    relatorios: function () { return telaRelatorios(); },
     agenda: function () {
       var caixas = [], agora = hoje(), i, n, vazios = new Date(mes + "-01T12:00:00Z").getUTCDay(), total = marcadas(dia);
       for (i = 0; i < vazios; i++) caixas.push(el("span"));
@@ -363,10 +366,7 @@
       }, "Salvar serviços", el("p", { class: "nota" }, "O horário continua começando às " + hora(g.inicio) + ". O fim acompanha o tempo dos serviços, e o site deixa de oferecer esse tempo."), escolherServicos(g.codigos || [], g.profissional_codigo));
       f.classList.add("mudar-servicos"); caixa.append(f); $("input", f).focus();
     } }, "Serviços")));
-    if (!fora && new Date(g.inicio) <= Date.now() + 15 * 60e3) [selo(g), el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": (g.situacao ? "Mudar o registro de " : "Registrar o atendimento de ") + g.nome, onclick: function () {
-      var aberto = $("form.registro", caixa); if (aberto) return aberto.remove();
-      caixa.append(formAtendimento(g)); $("form.registro input", caixa).focus();
-    } }, g.situacao ? "Mudar registro" : "Registrar atendimento")), maquininha(g, function () { if (caixa.isConnected) caixa.replaceWith(cartao(g)); })].filter(Boolean).forEach(function (n) { corpo.append(n); });
+    if (!fora && new Date(g.inicio) <= Date.now() + 15 * 60e3) [selo(g), par && !g.situacao && atalhos(g, abrirRegistro), el("div", { class: "acoes" }, el("button", { type: "button", class: "texto", "aria-label": (g.situacao ? "Mudar o registro de " : "Registrar o atendimento de ") + g.nome, onclick: abrirRegistro }, g.situacao ? "Mudar registro" : par ? "Outro registro" : "Registrar atendimento")), maquininha(g, function () { if (caixa.isConnected) caixa.replaceWith(cartao(g)); })].filter(Boolean).forEach(function (n) { corpo.append(n); });
     if (!fora && new Date(g.fim) > Date.now()) corpo.append(el("div", { class: "acoes" },
       // Em demonstração nada leva a número de terceiro
       d.ambiente === "producao" ? el("a", { class: "texto", href: "https://wa.me/55" + g.telefone, target: "_blank", rel: "noopener noreferrer", "aria-label": "Abrir conversa com " + g.nome + " no WhatsApp" }, "WhatsApp") : el("p", null, g.telefone),
@@ -381,16 +381,54 @@
         var b = this; if (!window.confirm("Cancelar o horário de " + g.nome + ", " + nomeDia(diaDe(g.inicio)) + ", às " + hora(g.inicio) + "?" + (g.email ? " O aviso sai por e-mail." : " Não há e-mail: avise por telefone."))) return;
         b.disabled = true; rpc("cancelar", { p_empresa: empresa, p_id: g.id }).then(function (r) { return carregar(r.ok ? "Horário de " + g.nome + " cancelado." : ERROS[r.erro]); }).catch(function (e) { b.disabled = false; problema(e); });
       } }, "Cancelar")));
+    function abrirRegistro() {
+      var aberto = $("form.registro", caixa); if (aberto) return aberto.remove();
+      caixa.append(formAtendimento(g)); $("form.registro input", caixa).focus();
+    }
     caixa = el("article", { class: "item" + (fora ? " cancelado" : "") }, el("time", { datetime: g.inicio }, hora(g.inicio), el("small", null, "até " + hora(g.fim))), corpo);
     return caixa;
   }
   /* ---------- Atendimento ---------- */
   function selo(g) {
-    var t = g.situacao === "faltou" ? ["faltou", "Faltou"] : g.pagamento ? ["pago", "Pago · " + pagouCom(g) + " · " + reais(g.valor_pago)]
+    var t = g.situacao === "faltou" ? ["faltou", "Faltou"] : g.pagamento === "cortesia" ? ["pago", "Compareceu · Cortesia"] : g.pagamento ? ["pago", "Pago · " + pagouCom(g) + " · " + reais(g.valor_pago)]
       : g.situacao === "atendido" ? ["pendente", "Compareceu · falta o pagamento"] : new Date(g.fim) < Date.now() ? ["pendente", "Sem registro"] : null;
     return t && el("p", { class: "selo " + t[0] }, t[1] + (g.atrasou ? " · Atrasou" : ""));
   }
   function pagouCom(x) { return FORMAS[x.pagamento] + (x.pagamento !== "credito" ? "" : x.parcelas > 1 ? " em " + x.parcelas + "x" : " à vista"); }
+  // Um toque (PIVA-08, Fase 4): repete a última forma usada neste aparelho; sem ela, a do horário pago mais recente da tela. Cortesia nunca se repete sozinha.
+  function ultimaForma() {
+    var f = null; try { f = localStorage.getItem(GUARDA + "-forma-" + empresa); } catch (e) { /* usa a da tela */ }
+    if (!f) d.agendamentos.forEach(function (g) { if (g.pagamento && g.pagamento !== "cortesia") f = g.pagamento; });
+    return ["credito", "debito", "pix", "dinheiro"].indexOf(f) >= 0 ? f : null;
+  }
+  function lembrarForma(f) { if (["credito", "debito", "pix", "dinheiro"].indexOf(f) < 0) return; try { localStorage.setItem(GUARDA + "-forma-" + empresa, f); } catch (e) { /* só não lembra */ } }
+  // Só registra direto quando o valor é certo e a maquininha não está no meio; senão, abre o formulário
+  function atalhos(g, abrir) {
+    var forma = ultimaForma(), cobrando = g.cobranca && ["criando", "enviada", "na_maquininha", "paga", "conferir"].indexOf(g.cobranca.estado) >= 0;
+    var direto = forma && +g.valor > 0 && !cobrando && !g.itens.some(function (i) { return i.preco == null; }), nomeForma = forma && pagouCom({ pagamento: forma, parcelas: 1 }), caixa;
+    function gravar(corpo, texto) {
+      [].forEach.call(caixa.querySelectorAll("button"), function (b) { b.disabled = true; });
+      return rpc("atender", Object.assign({ p_empresa: empresa, p_id: g.id, p_atrasou: false, p_pagamento: null, p_valor: null }, corpo)).then(function (r) {
+        if (r.ok && corpo.p_pagamento) lembrarForma(corpo.p_pagamento);
+        return carregar(r.ok ? texto + " Se errou, toque em Mudar registro." : ERROS[r.erro] || ERROS.falha);
+      });
+    }
+    function solta(e) { [].forEach.call(caixa.querySelectorAll("button"), function (b) { b.disabled = false; }); problema(e); }
+    function pagou() {
+      if (!direto) return abrir();
+      [].forEach.call(caixa.querySelectorAll("button"), function (b) { b.disabled = true; });
+      // Extras já lançados neste horário entram no valor
+      (par.itens.length ? rpc("extras", { p_empresa: empresa, p_id: g.id, p_itens: null }) : Promise.resolve({ ok: true, extras: [] })).then(function (r) {
+        if (!r.ok) return carregar(ERROS[r.erro] || ERROS.falha);
+        var v = Math.round((+g.valor + r.extras.reduce(function (t, x) { return t + x.preco * x.qtd; }, 0)) * 100) / 100;
+        return gravar({ p_situacao: "atendido", p_pagamento: forma, p_valor: v, p_parcelas: forma === "credito" ? 1 : null }, g.nome + ": compareceu e pagou, " + nomeForma + ", " + reais(v) + ".");
+      }).catch(solta);
+    }
+    caixa = el("div", { class: "atalhos", role: "group", "aria-label": "Registro rápido de " + g.nome },
+      el("button", { type: "button", class: "botao", "data-pagou": direto ? forma : "abrir", onclick: pagou }, el("span", null, "Compareceu e pagou"), el("small", null, direto ? nomeForma + " · " + reais(g.valor) : "Escolher a forma")),
+      el("button", { type: "button", class: "botao leve", "data-faltou": true, onclick: function () { gravar({ p_situacao: "faltou" }, g.nome + ": faltou.").catch(solta); } }, "Faltou"));
+    return caixa;
+  }
   function formAtendimento(g) {
     var inicial = g.situacao === "faltou" ? "faltou" : g.situacao === "atendido" && !g.pagamento ? "depois" : "pago";
     function grupo(nome, legenda, opcoes, valor, aoMudar) {
@@ -406,21 +444,22 @@
     }
     var vezes = [["1", "À vista"]]; for (var i = 2; i <= Math.max(12, g.parcelas || 1); i++) vezes.push([String(i), i + "x"]);
     var f = form(function (f, c) {
-      var s = c.situacao.value, forma = (f.querySelector("input[name=forma]:checked") || {}).value, valor = dinheiro(c.valor.value);
+      var s = c.situacao.value, forma = (f.querySelector("input[name=forma]:checked") || {}).value, gratis = forma === "cortesia", valor = gratis ? 0 : dinheiro(c.valor.value);
       if (s === "pago" && !forma) { $(".erro", f).textContent = "Escolha como a pessoa pagou."; return; }
       if (s === "pago" && valor == null) { $(".erro", f).textContent = "Confira o valor. Exemplo: 90,00."; return; }
-      comExtras(f, function () { enviar(f, "atender", { p_id: g.id, p_situacao: s === "faltou" ? "faltou" : "atendido", p_atrasou: s !== "faltou" && c.atrasou.checked, p_pagamento: s === "pago" ? forma : null, p_valor: s === "pago" ? valor : null, p_parcelas: s === "pago" && forma === "credito" ? +c.parcelas.value : null }, "Atendimento de " + g.nome + " registrado."); });
+      (s === "pago" && gratis ? function (_, seguir) { seguir(); } : comExtras)(f, function () { enviar(f, "atender", { p_id: g.id, p_situacao: s === "faltou" ? "faltou" : "atendido", p_atrasou: s !== "faltou" && c.atrasou.checked, p_pagamento: s === "pago" ? forma : null, p_valor: s === "pago" ? valor : null, p_parcelas: s === "pago" && forma === "credito" ? +c.parcelas.value : null }, "Atendimento de " + g.nome + " registrado.", function () { if (s === "pago") lembrarForma(forma); }); });
     }, "Salvar registro",
       grupo("situacao", "O que aconteceu", [["pago", "Compareceu e pagou"], ["depois", "Compareceu, paga depois"], ["faltou", "Faltou"]], inicial, mostrar),
-      el("div", { class: "pagou" }, grupo("forma", "Pagou com", ["credito", "debito", "pix", "dinheiro"].concat(g.pagamento === "maquina" ? ["maquina"] : []).map(function (k) { return [k, FORMAS[k]]; }), g.pagamento, mostrar),
+      el("div", { class: "pagou" }, grupo("forma", "Pagou com", ["credito", "debito", "pix", "dinheiro"].concat(par || g.pagamento === "cortesia" ? ["cortesia"] : [], g.pagamento === "maquina" ? ["maquina"] : []).map(function (k) { return [k, FORMAS[k]]; }), g.pagamento || (par ? ultimaForma() : null), mostrar),
         el("div", { class: "parcelas" }, escolha("Parcelas", "parcelas", vezes, String(g.parcelas || 1))),
-        campo("Valor pago em reais", "valor", { inputmode: "decimal", value: Number(g.valor_pago != null ? g.valor_pago : g.valor).toFixed(2).replace(".", ",") })), ext,
+        campo("Valor pago em reais", "valor", { inputmode: "decimal", value: Number(g.valor_pago != null && g.pagamento !== "cortesia" ? g.valor_pago : g.valor).toFixed(2).replace(".", ",") }),
+        el("p", { class: "nota gratis" }, "Cortesia: valor zero. Conta como atendimento e não entra no repasse.")), ext,
       el("div", { class: "marcas atraso" }, el("label", null, el("input", { type: "checkbox", name: "atrasou", checked: g.atrasou }), "Chegou atrasado")));
     f.classList.add("registro");
     if (g.situacao) $("button[type=submit]", f).after(el("button", { type: "button", class: "texto", onclick: function () {
       enviar(f, "atender", { p_id: g.id, p_situacao: null, p_atrasou: false, p_pagamento: null, p_valor: null }, "Registro de " + g.nome + " apagado.");
     } }, "Apagar registro"));
-    function mostrar() { var s = f.elements.situacao.value; $(".pagou", f).hidden = s !== "pago"; $(".atraso", f).hidden = s === "faltou"; $(".parcelas", f).hidden = !$("input[value=credito]", f).checked; if (ext) ext.hidden = s === "faltou"; }
+    function mostrar() { var s = f.elements.situacao.value; $(".pagou", f).hidden = s !== "pago"; $(".atraso", f).hidden = s === "faltou"; $(".parcelas", f).hidden = !$("input[value=credito]", f).checked; var gratis = s === "pago" && ($("input[name=forma]:checked", f) || {}).value === "cortesia"; f.elements.valor.parentNode.hidden = gratis; $(".gratis", f).hidden = !gratis; if (ext) ext.hidden = s === "faltou" || gratis; }
     if (ext) {
       var somarValor = function () { if (!tocado) f.elements.valor.value = Number(+g.valor + ext.total()).toFixed(2).replace(".", ","); };
       f.elements.valor.addEventListener("input", function () { tocado = true; });
@@ -519,7 +558,7 @@
     var todos = rep.profissionais, comPct = todos.some(function (p) { return p.repasse_pct != null; });
     function soma(k) { return todos.reduce(function (t, p) { return t + (+p[k] || 0); }, 0); }
     // "Máquina (sem detalhe)" só aparece se o período tiver registro antigo
-    function porForma(v) { return Object.keys(FORMAS).filter(function (k) { return k !== "maquina" || v(k); }).map(function (k) { return [FORMAS[k], v(k)]; }); }
+    function porForma(v) { return Object.keys(FORMAS).filter(function (k) { return k !== "cortesia" && (k !== "maquina" || v(k)); }).map(function (k) { return [FORMAS[k], v(k)]; }); }
     function mes(n) { var x = new Date(Date.UTC(+h.slice(0, 4), +h.slice(5, 7) - 1 - n, 1)), ini = x.toISOString().slice(0, 10); return [ini, n ? new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) : h]; }
     function ver(m) { periodo = { de: m[0], ate: m[1] }; rep = null; desenhar(); }
     return [
@@ -864,6 +903,63 @@
     if (s) { s.checked = true; s.dispatchEvent(new Event("change"));
       var faz = d.servicos.filter(function (y) { return y.codigo === servico; })[0].profissionais; if (faz.length && faz.indexOf(x.prof.value) < 0 && [].some.call(x.prof.options, function (o) { return o.value === faz[0]; })) x.prof.value = faz[0]; }
     recado("Escolha o dia e a hora para " + c.nome + "."); caixa.scrollIntoView({ block: "start" }); x.hora.focus({ preventScroll: true });
+  }
+
+  /* ---------- Relatórios ---------- */
+  function mesMais(m, k) { return new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + k, 1)).toISOString().slice(0, 7); }
+  function porCento(v) { return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(v) + "%"; }
+  function telaRelatorios() {
+    var agora = hoje().slice(0, 7);
+    if (!rel) rel = { mes: agora, futuros: false, todos: false, dados: null, erro: "" };
+    function ir(k, alvo) { return function () { rel.mes = k ? mesMais(rel.mes, k) : agora; rel.dados = null; rel.erro = ""; rel.todos = false; desenhar(); var b = $(alvo); if (b && !b.disabled) b.focus(); else $("[data-r=a]").focus(); }; }
+    var caixa = el("div", { class: "relatorios", "data-relatorio": rel.mes }, el("div", { class: "mes" }, el("button", { type: "button", "data-r": "a", "aria-label": "Mês anterior", onclick: ir(-1, "[data-r=a]") }, "‹"), el("h2", null, civil({ month: "long", year: "numeric" }, rel.mes + "-01")),
+      el("button", { type: "button", "data-r": "p", "aria-label": "Próximo mês", disabled: rel.mes >= agora, onclick: ir(1, "[data-r=p]") }, "›")));
+    if (rel.erro) caixa.append(el("p", { class: "alerta" }, rel.erro), el("button", { type: "button", class: "texto", onclick: function () { rel.erro = ""; desenhar(); } }, "Tentar de novo"));
+    else if (!rel.dados) { buscarRelatorio(); caixa.append(el("p", { role: "status" }, "Somando o mês…")); }
+    else caixa.append.apply(caixa, corpoRelatorio(rel.dados));
+    return [caixa];
+  }
+  function buscarRelatorio() {
+    var n = ++pedidoRel, v = vez, r = rel;
+    function chegou() { if (aba !== "relatorios") return; var a = document.activeElement, k = tela.contains(a) && a.dataset.r; desenhar(); if (k) { var b = $("[data-r=" + k + "]"); (b.disabled ? $("[data-r=a]") : b).focus(); } }
+    rpc("relatorio", { p_empresa: empresa, p_mes: r.mes }).then(function (x) {
+      if (n !== pedidoRel || v !== vez || r !== rel) return;
+      if (x.ok) r.dados = x; else r.erro = ERROS[x.erro] || ERROS.falha;
+      chegou();
+    }).catch(function (e) { if (n !== pedidoRel || v !== vez || r !== rel) return; r.erro = "Não foi possível montar o relatório."; chegou(); problema(e); });
+  }
+  function corpoRelatorio(x) {
+    var projeta = rel.futuros && x.futuros.horarios > 0, a = x.resumo, b = projeta ? x.anterior_cheio : x.anterior, nomeAnt = civil({ month: "long" }, x.anterior_ate).toLowerCase(), receita = +a.receita;
+    var agora = projeta ? { receita: receita + +x.futuros.valor, atendimentos: a.atendimentos + x.futuros.horarios, clientes: x.futuros.clientes_no_mes, minutos: a.minutos + x.futuros.minutos } : { receita: receita, atendimentos: a.atendimentos, clientes: a.clientes, minutos: a.minutos };
+    var diaAnt = +x.anterior_ate.slice(8), parcial = !projeta && diaAnt < diasDoMes(x.anterior_ate.slice(0, 7));
+    function variacao(k) {
+      var antes = +b[k], v = antes ? (agora[k] - antes) / antes * 100 : null;
+      if (v == null) return agora[k] ? "Nada em " + nomeAnt : "";
+      return Math.abs(v) < .05 ? "Igual a " + nomeAnt : (v > 0 ? "▲ " : "▼ ") + porCento(Math.abs(v)) + (v > 0 ? " a mais" : " a menos");
+    }
+    function quadro(rotulo, k, valor) { var v = variacao(k); return el("div", { class: "quadro", "data-quadro": k }, el("dt", null, rotulo, projeta && el("small", null, " (projeção)")), el("dd", null, el("b", null, valor), v && el("small", null, v))); }
+    // Lista de barras de uma cor: o valor e a parte de cada linha ficam sempre escritos
+    function barras(linhas) {
+      var maior = linhas.reduce(function (t, l) { return Math.max(t, l[2]); }, 0);
+      return el("ul", { class: "barras" }, linhas.map(function (l) {
+        var barra = el("span", { class: "barra", "aria-hidden": "true" }, el("i")); barra.firstChild.style.width = (maior ? l[2] / maior * 100 : 0) + "%";
+        return el("li", null, el("span", { class: "nome" }, l[0], el("small", null, l[1])), el("span", { class: "quanto" }, el("b", null, reais(l[2])), el("small", null, porCento(receita ? l[2] / receita * 100 : 0))), barra);
+      }));
+    }
+    var formas = ["pix", "dinheiro", "credito", "debito", "cortesia", "maquina"].map(function (k) { var f = x.formas.filter(function (y) { return y.forma === k; })[0]; return [FORMAS[k], f ? f.atendimentos : 0, f ? +f.valor : 0, k]; })
+      .filter(function (l) { return l[3] !== "maquina" || l[1]; }).sort(function (p, q) { return q[2] - p[2]; }).map(function (l) { return [l[0], l[1] === 1 ? "1 atendimento" : l[1] + " atendimentos", l[2]]; });
+    var servicos = x.servicos.map(function (s) { return [s.nome, s.quantidade + (s.extras ? (s.quantidade === 1 ? " item" : " itens") : s.quantidade === 1 ? " vez" : " vezes"), +s.valor]; }), corta = servicos.length > 5 && !rel.todos;
+    return [
+      x.atual && x.futuros.horarios > 0 && el("div", { class: "marcas" }, el("label", null, el("input", { type: "checkbox", name: "futuros", checked: rel.futuros, onchange: function () { rel.futuros = this.checked; desenhar(); $("[name=futuros]").focus(); } }), "Incluir " + (x.futuros.horarios === 1 ? "1 horário futuro" : "os " + x.futuros.horarios + " horários futuros") + " do mês (projeção)")),
+      projeta && el("p", { class: "alerta projecao" }, "Projeção: " + reais(receita) + " já recebidos + " + reais(+x.futuros.valor) + " de horários marcados que ainda não aconteceram."),
+      x.sem_registro > 0 && el("p", { class: "alerta" }, (x.sem_registro === 1 ? "1 horário já passou" : x.sem_registro + " horários já passaram") + " sem presença ou pagamento registrado, e " + (x.sem_registro === 1 ? "está" : "estão") + " fora da receita. Registre na Agenda."),
+      el("dl", { class: "quadros" }, quadro("Receita", "receita", reais(agora.receita)), quadro("Atendimentos", "atendimentos", String(agora.atendimentos)), quadro("Clientes atendidos", "clientes", String(agora.clientes)), quadro("Horas atendidas", "minutos", duracaoTexto(agora.minutos))),
+      el("p", { class: "nota" }, "Comparado com " + nomeAnt + (parcial ? ", até o dia " + diaAnt : " inteiro") + ". Receita é o que foi pago nos horários deste mês."),
+      !a.atendimentos ? el("p", { class: "vazio" }, "Nenhum atendimento registrado neste mês.") : el("section", { class: "grupo", "data-formas": true }, el("h2", null, "Receita por forma de pagamento"), barras(formas)),
+      a.atendimentos ? el("section", { class: "grupo", "data-servicos": true }, el("h2", null, corta ? "Top 5 em receita por serviço" : "Receita por serviço"), barras(corta ? servicos.slice(0, 5) : servicos),
+        servicos.length > 5 && el("button", { type: "button", class: "botao leve", "data-todos": true, onclick: function () { rel.todos = !rel.todos; desenhar(); $("[data-todos]").focus(); } }, rel.todos ? "Ver só os 5 primeiros" : "Ver todos (" + servicos.length + ")"),
+        el("p", { class: "nota" }, "Quando o horário tem mais de um serviço, o valor pago é dividido pelo preço de cada um.")) : null
+    ].filter(Boolean);
   }
 
   function novoHorario() {

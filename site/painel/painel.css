@@ -167,3 +167,26 @@ a.botao { display: inline-flex; align-items: center; text-decoration: none; }
 .mensagem { grid-column: 1 / -1; padding: 0 0 8px; }
 .mensagem .botao { margin-top: 12px; }
 textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--pa-campo-borda); border-radius: var(--pa-raio-campo); background: var(--pa-campo); color: inherit; font: inherit; resize: vertical; }
+
+/* Registro de um toque e relatórios (PIVA-08, Fase 4) */
+.atalhos { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+.atalhos .botao { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; padding-block: 6px; line-height: 1.2; }
+.atalhos .botao:first-child { flex: 1 1 170px; }
+.atalhos .botao small { color: inherit; font-size: 13px; }
+.relatorios { max-width: 720px; }
+.relatorios .mes button:disabled { opacity: .35; cursor: default; }
+.quadros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0 0; }
+.quadro { padding: 14px; border-radius: var(--pa-raio); background: var(--pa-superficie); min-width: 0; }
+.quadro dt { font-size: 14px; color: var(--pa-suave); }
+.quadro dd { margin: 2px 0 0; }
+.quadro b { display: block; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
+.quadro small { color: var(--pa-suave); font-size: 13px; }
+.barras { margin: 8px 0 14px; padding: 0; list-style: none; }
+.barras li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; padding: 10px 0; border-bottom: 1px solid var(--pa-borda); }
+.barras .nome { overflow-wrap: anywhere; }
+.barras small { display: block; font-size: 13px; }
+.barras .quanto { text-align: right; font-variant-numeric: tabular-nums; }
+.barras .barra { grid-column: 1 / -1; height: 8px; }
+.barras i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--pa-destaque); }
+@media (min-width: 700px) { .quadros { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (forced-colors: active) { .barras i { background: CanvasText; } }
