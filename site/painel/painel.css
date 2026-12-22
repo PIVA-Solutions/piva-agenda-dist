@@ -190,3 +190,17 @@ textarea { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(
 .barras i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--pa-destaque); }
 @media (min-width: 700px) { .quadros { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (forced-colors: active) { .barras i { background: CanvasText; } }
+
+/* Cadastro de clientes e filtro com vários serviços (PIVA-08, Fase 2) */
+.so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.filtro-servicos { margin: 6px 0 14px; }
+.filtro-servicos summary { cursor: pointer; }
+.filtro-servicos summary b { font-weight: 600; }
+.filtro-servicos summary::after { content: "▾"; flex: none; }
+.filtro-servicos[open] summary::after { content: "▴"; }
+.item.cadastro { grid-template-columns: minmax(0, 1fr); }
+.cadastro .nome { font-size: inherit; font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+.sugestao .acoes { margin-top: 10px; }
+.observacoes { margin: 10px 0 12px; white-space: pre-line; overflow-wrap: anywhere; }
+[data-achados] [data-mais] { margin-top: 16px; }
+[data-achados][aria-busy] article { opacity: .6; }
