@@ -832,11 +832,12 @@
     // Outro filtro: busca de novo e devolve o foco ao campo
     function mudar(k, v, foco) { cli[k] = v; cli.lista = null; cli.erro = ""; desenhar(); var n = $(foco); if (n) n.focus({ preventScroll: true }); }
     function numeroDe(campo, k, max) { var v = Math.round(+campo.value); if (!(v >= 1 && v <= max)) { campo.value = cli[k]; return; } if (v !== cli[k]) mudar(k, v, "[name=" + campo.name + "]"); }
-    caixa.append(el("div", { class: "vista", role: "group", "aria-label": "Ver clientes" }, [["todos", "Todos"], ["retornos", "Retornos"], ["sumidos", "Sumidos"], ["importar", "Importar"]].map(function (v) {
+    caixa.append(el("div", { class: "vista", role: "group", "aria-label": "Ver clientes" }, [["todos", "Todos"], ["retornos", "Retornos"], ["sumidos", "Sumidos"], ["aniversarios", "Aniversários"], ["importar", "Importar"]].map(function (v) {
       return el("button", { type: "button", class: "texto", "data-ver": v[0], "aria-pressed": String(cli.tela === v[0]), onclick: function () { if (cli.tela !== v[0] || cli.ficha) { cli.busca = ""; cli.ficha = ""; cli.dados = null; mudar("tela", v[0], "[data-ver=" + v[0] + "]"); } } }, v[1]);
     })));
     if (cli.tela === "todos") { caixa.append.apply(caixa, cli.ficha ? telaFicha() : telaCadastro()); return [caixa]; }
     if (cli.tela === "importar") { caixa.append.apply(caixa, telaImportar().flat().filter(Boolean)); return [caixa]; }
+    if (cli.tela === "aniversarios") { caixa.append.apply(caixa, telaAniversarios(mudar).flat().filter(Boolean)); return [caixa]; }
     var falta = retornos && !cli.servicos.length;
     if (!falta && !cli.lista && !cli.erro) buscarClientes();
     var dias = campo(retornos ? "Depois de quantos dias" : "Último atendimento há", "dias", { type: "number", inputmode: "numeric", min: "1", max: "3650", value: String(cli[kDias]), onchange: function () { numeroDe(this, kDias, 3650); } }, retornos ? null : "(dias ou mais)");
@@ -922,7 +923,7 @@
     return [voltar, el("section", { "data-ficha": c.id }, el("h2", null, c.nome), el("p", null, c.telefone || "Sem telefone. Quando a pessoa marcar pelo site com esse nome, o painel sugere unir."),
       el("p", { class: "nota" }, "No cadastro desde " + formato({ day: "2-digit", month: "2-digit", year: "numeric" }, c.criado_em) + ", " + { site: "pelo site", painel: "pelo painel", importado: "por importação" }[c.origem] + "."),
       c.observacoes && el("p", { class: "observacoes" }, c.observacoes),
-      el("div", { class: "acoes" }, c.telefone && el("button", { type: "button", class: "botao leve", onclick: function () { if (zap.firstChild) return zap.replaceChildren(); zap.replaceChildren(mensagem(c)); $("textarea", zap).focus(); } }, "WhatsApp"), el("button", { type: "button", class: "botao", onclick: function () { marcarPara(c); } }, "Marcar horário")), zap, (cli.dados.unidos || []).map(uniaoFeita)),
+      el("div", { class: "acoes" }, c.telefone && el("button", { type: "button", class: "botao leve", onclick: function () { if (zap.firstChild) return zap.replaceChildren(); zap.replaceChildren(mensagem(c)); $("textarea", zap).focus(); } }, "WhatsApp"), el("button", { type: "button", class: "botao", onclick: function () { marcarPara(c); } }, "Marcar horário")), zap, aniversarioDaFicha(c), (cli.dados.unidos || []).map(uniaoFeita)),
       el("details", { class: "novo", "data-editar": true }, el("summary", null, "Editar ficha"), form(function (f, x) {
         enviar(f, "salvar_cliente", { p_id: c.id, p_nome: x.nome.value, p_email: x.email.value || null, p_nascimento: x.nascimento.value || null, p_observacoes: x.observacoes.value || null }, "Ficha de " + x.nome.value.trim() + " salva.");
       }, "Salvar ficha", el("div", { class: "linha" }, campo("Nome", "nome", { maxlength: "80", value: c.nome }), campo("E-mail", "email", { type: "email", maxlength: "254", value: c.email }, "(opcional)"), campo("Nascimento", "nascimento", { type: "date", min: "1900-01-01", max: hoje(), value: c.nascimento }, "(opcional)")),
@@ -933,6 +934,37 @@
           return el("article", { class: "item" + (fora ? " cancelado" : "") }, el("time", { datetime: g.inicio }, formato({ day: "2-digit", month: "2-digit" }, g.inicio), el("small", null, formato({ year: "numeric" }, g.inicio))), el("div", null, el("strong", null, g.servicos), el("p", null, hora(g.inicio) + " · " + g.profissional + " · " + reais(g.valor)),
             fora ? el("p", null, "Cancelado") : s || el("p", { class: "selo" }, new Date(g.inicio) > Date.now() ? "Marcado" : "Em andamento")));
         }))];
+  }
+  // A data da ficha vale mais que a do site; do site vem só dia e mês
+  function aniversarioDaFicha(c) {
+    var q = c.nascimento ? c.nascimento.slice(5) : c.aniversario; if (!q) return null;
+    return el("div", { class: "uniao", "data-aniversario": q }, el("p", { class: "nota" }, "Aniversário: " + q.slice(3) + "/" + q.slice(0, 2) + (c.nascimento ? "." : ", informado no site.")), !c.nascimento && el("button", { type: "button", class: "texto", onclick: function () {
+      var b = this; if (!window.confirm("Apagar o aniversário de " + c.nome + "?")) return;
+      b.disabled = true; rpc("apagar_aniversario", { p_empresa: empresa, p_id: c.id }).then(function (r) { return carregar(r.ok ? "Aniversário apagado." : ERROS[r.erro] || ERROS.falha); }).catch(function (e) { b.disabled = false; problema(e); });
+    } }, "Apagar aniversário"));
+  }
+  function telaAniversarios(mudar) {
+    var h = hoje(), x = cli.aniv; if (!cli.mesAniv) cli.mesAniv = +h.slice(5, 7);
+    if (!cli.lista && !cli.erro) buscarClientes();
+    var meses = Array.from({ length: 12 }, function (_, i) { return [String(i + 1), civil({ month: "long" }, "2000-" + String(i + 1).padStart(2, "0") + "-01")]; });
+    var topo = [el("p", { class: "nota" }, "Quem faz aniversário no mês, pela data da ficha ou pelo que a pessoa informou no site."), escolha("Mês", "mesAniv", meses, String(cli.mesAniv), function () { mudar("mesAniv", +this.value, "[name=mesAniv]"); })];
+    if (cli.erro) return topo.concat([el("p", { class: "alerta" }, cli.erro), el("button", { type: "button", class: "texto", onclick: function () { cli.erro = ""; desenhar(); } }, "Tentar de novo")]);
+    if (!cli.lista) return topo.concat([el("p", { role: "status" }, "Procurando aniversariantes…")]);
+    var pergunta = el("section", { class: "grupo", "data-pergunta": true }, el("div", { class: "marcas" }, el("label", null, el("input", { type: "checkbox", name: "pergunta", checked: x.pergunta_no_site, onchange: function () {
+      var c = this, liga = c.checked; c.disabled = true;
+      rpc("pedir_aniversario", { p_empresa: empresa, p_ligar: liga }).then(function (r) { return carregar(!r.ok ? ERROS[r.erro] || ERROS.falha : liga ? "O site agora pergunta o aniversário." : "O site não pergunta mais o aniversário."); }).catch(function (e) { c.disabled = false; c.checked = !liga; problema(e); });
+    } }), "Perguntar o aniversário no site")), el("p", { class: "nota" }, "No agendamento aparece “Quer ganhar um mimo no seu aniversário?”. É opcional e pede só o dia e o mês. Ligue só se você for dar o mimo."));
+    return topo.concat([el("p", { class: "nota", role: "status" }, !cli.lista.length ? "Ninguém com aniversário em " + meses[cli.mesAniv - 1][1].toLowerCase() + "." : quantasPessoas(cli.lista.length) + (cli.lista.length >= 500 ? " (a lista mostra no máximo 500)" : "") + ".")], cli.lista.map(function (c) { return cartaoAniversario(c, h); }),
+      [el("p", { class: "nota" }, x.com_data + " de " + quantasPessoas(x.pessoas) + " no cadastro " + (x.com_data === 1 ? "tem" : "têm") + " a data. Para incluir alguém, abra a ficha em Todos e preencha o nascimento."), pergunta]);
+  }
+  function cartaoAniversario(c, h) {
+    var caixa, ehHoje = cli.mesAniv === +h.slice(5, 7) && c.dia === +h.slice(8);
+    caixa = el("article", { class: "item cliente", "data-aniversariante": c.id }, el("p", { class: "dias" }, el("b", null, String(c.dia)), " dia"), el("div", null, el("strong", null, c.nome), ehHoje && el("p", { class: "selo" }, "É hoje"),
+      el("p", null, c.ultimo ? "Último atendimento: " + formato({ day: "2-digit", month: "2-digit", year: "numeric" }, c.ultimo) : "Nenhum atendimento registrado"), c.proximo && el("p", null, "Já marcou para " + formato({ day: "2-digit", month: "2-digit" }, c.proximo)), !c.telefone && el("p", null, "Sem telefone, só por nome"),
+      el("div", { class: "acoes" }, c.telefone && el("button", { type: "button", class: "texto", "aria-label": "Escrever para " + c.nome + " no WhatsApp", onclick: function () { var a = $(".mensagem", caixa); if (a) return a.remove(); caixa.append(mensagem(c)); $("textarea", caixa).focus(); } }, "WhatsApp"),
+        el("button", { type: "button", class: "texto", "aria-label": "Marcar horário para " + c.nome, onclick: function () { marcarPara(c); } }, "Marcar horário"),
+        el("button", { type: "button", class: "texto", "aria-label": "Abrir a ficha de " + c.nome, onclick: function () { cli.tela = "todos"; cli.lista = null; cli.dados = null; cli.ficha = c.id; desenhar(); $("[data-voltar]").focus({ preventScroll: true }); } }, "Ver ficha"))));
+    return caixa;
   }
   function uniaoFeita(u) {
     var nome = cli.dados.cliente.nome;
@@ -949,9 +981,9 @@
   }
   function buscarClientes() {
     var n = ++pedidoCli, v = vez, c = cli;
-    (c.tela === "retornos" ? rpc("retornos_varios", { p_empresa: empresa, p_servicos: c.servicos, p_dias: c.diasRetornos }) : rpc("sumidos", { p_empresa: empresa, p_dias: c.diasSumidos, p_min: c.min })).then(function (r) {
+    (c.tela === "aniversarios" ? rpc("aniversariantes", { p_empresa: empresa, p_mes: c.mesAniv }) : c.tela === "retornos" ? rpc("retornos_varios", { p_empresa: empresa, p_servicos: c.servicos, p_dias: c.diasRetornos }) : rpc("sumidos", { p_empresa: empresa, p_dias: c.diasSumidos, p_min: c.min })).then(function (r) {
       if (n !== pedidoCli || v !== vez || c !== cli) return;
-      if (r.ok) c.lista = r.clientes; else c.erro = ERROS[r.erro] || ERROS.falha;
+      if (r.ok) { c.lista = r.clientes; c.aniv = r; } else c.erro = ERROS[r.erro] || ERROS.falha;
       if (aba === "clientes") trocarSemPerderFoco();
     }).catch(function (e) {
       if (n !== pedidoCli || v !== vez || c !== cli) return;
@@ -991,7 +1023,7 @@
   function mensagem(c) {
     var oi = "Oi, " + c.nome.trim().split(/\s+/)[0] + "! " + d.nome + " por aqui. ", id = "c" + (++serie), producao = d.ambiente === "producao";
     var texto = el("textarea", { id: id, rows: "4", maxlength: "600", oninput: ligar });
-    texto.value = oi + (cli.tela === "retornos" ? "Já faz " + c.dias + (c.dias === 1 ? " dia" : " dias") + " do seu último atendimento. Quer marcar o próximo?" : cli.tela === "todos" ? "Quer marcar um horário?" : "Faz um tempo que você não vem, e vai ser muito bom te ver de novo. Quer marcar um horário?");
+    texto.value = oi + (cli.tela === "retornos" ? "Já faz " + c.dias + (c.dias === 1 ? " dia" : " dias") + " do seu último atendimento. Quer marcar o próximo?" : cli.tela === "aniversarios" ? "Feliz aniversário! Que o seu dia seja muito especial. Um abraço de toda a equipe." : cli.tela === "todos" ? "Quer marcar um horário?" : "Faz um tempo que você não vem, e vai ser muito bom te ver de novo. Quer marcar um horário?");
     // Em demonstração nada leva a número de terceiro
     var abrir = producao ? el("a", { class: "botao", target: "_blank", rel: "noopener noreferrer" }, "Abrir no WhatsApp") : el("button", { type: "button", class: "botao", disabled: true }, "Abrir no WhatsApp");
     function ligar() { if (producao) abrir.setAttribute("href", "https://wa.me/55" + c.telefone + "?text=" + encodeURIComponent(texto.value)); }

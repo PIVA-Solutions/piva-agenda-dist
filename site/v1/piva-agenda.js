@@ -120,7 +120,7 @@
     gaveta.addEventListener("keydown", function (e) {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fechar(); return; }
       if (e.key !== "Tab") return;
-      var f = [].slice.call(gaveta.querySelectorAll("button:not(:disabled), a[href], input, summary")).filter(function (x) {
+      var f = [].slice.call(gaveta.querySelectorAll("button:not(:disabled), a[href], input, select, summary")).filter(function (x) {
         return x.getClientRects().length && (x.type !== "radio" || x.checked || !gaveta.querySelector("input[name='" + x.name + "']:checked"));
       }), a = document.activeElement, fora = f.indexOf(a) < 0;
       if (e.shiftKey && (a === f[0] || fora)) { e.preventDefault(); f[f.length - 1].focus(); }
@@ -236,12 +236,26 @@
           campo("nome", "Nome", "", { type: "text", autocomplete: "name", maxlength: "80" }),
           campo("telefone", "Telefone com DDD", "", { type: "tel", inputmode: "tel", autocomplete: "tel-national", maxlength: "20" }),
           campo("email", "E-mail", "(opcional, para receber a confirmação e o link de remarcar)", { type: "email", inputmode: "email", autocomplete: "email", maxlength: "254" }),
+          loja.pede_aniversario === true && aniversario(),
           el("div", { class: "pa-campo" }, el("label", { class: "pa-aceite" }, el("input", { id: "pa-aceite", type: "checkbox", name: "aceite", checked: dados.aceite, "aria-describedby": "pa-erro-aceite", onchange: function () { dados.aceite = this.checked; marcar("aceite", ""); } }),
             el("span", null, "Concordo com o uso destes dados para o agendamento. ", el("a", { href: new URL("../privacidade/", ORIGEM).href, target: "_blank", rel: "noopener" }, "Privacidade"))), el("p", { id: "pa-erro-aceite", class: "pa-erro" })),
           el("button", { type: "submit", hidden: true, tabindex: "-1" })));
     },
     pronto: function () { /* montada em concluir() */ }
   };
+
+  // Só dia e mês, opcional, e só quando a empresa liga a pergunta no painel dela
+  function aniversario() {
+    function lista(nome, rotulo, opcoes) {
+      return el("select", { id: "pa-" + nome, name: nome, "aria-label": rotulo, "aria-describedby": "pa-erro-aniversario", onchange: function () { dados[nome] = this.value; marcarAniversario(""); } },
+        [["", rotulo]].concat(opcoes).map(function (o) { return el("option", { value: o[0], selected: (dados[nome] || "") === o[0] }, o[1]); }));
+    }
+    var dias = Array.from({ length: 31 }, function (_, i) { return [String(i + 1), String(i + 1)]; }), M = datas("UTC"), meses = Array.from({ length: 12 }, function (_, i) { return [String(i + 1), M.mes("2000-" + String(i + 1).padStart(2, "0")).split(" ")[0]]; });
+    return el("fieldset", { class: "pa-campo pa-aniversario" }, el("legend", null, "Quer ganhar um mimo no seu aniversário?", el("small", null, " (opcional, só para lembrar do seu dia)")), el("div", null, lista("dia", "Dia", dias), lista("mes", "Mês", meses)), el("p", { id: "pa-erro-aniversario", class: "pa-erro" }));
+  }
+  function marcarAniversario(texto) { var e = corpo.querySelector("#pa-erro-aniversario"); if (!e) return; e.textContent = texto; ["dia", "mes"].forEach(function (k) { var c = corpo.querySelector("#pa-" + k); if (texto) c.setAttribute("aria-invalid", "true"); else c.removeAttribute("aria-invalid"); }); }
+  // Os dois ou nenhum; 29 de fevereiro vale
+  function aniversarioRuim() { var x = +dados.dia || 0, m = +dados.mes || 0; return loja.pede_aniversario === true && (x > 0 || m > 0) && (!x || !m || new Date(Date.UTC(2000, m - 1, x)).getUTCMonth() !== m - 1); }
 
   /* ---------- Envio ---------- */
   var ERROS = { nome: "Escreva o seu nome.", telefone: "Confira o número, com DDD.", email: "Confira o e-mail, ou deixe em branco.", aceite: "Marque para continuar." };
@@ -254,6 +268,8 @@
     if (email && !/^[^@\s<>",;]+@[^@\s<>",;]+\.[a-z]{2,}$/i.test(email)) ruins.push("email");
     if (!dados.aceite) ruins.push("aceite");
     Object.keys(ERROS).forEach(function (c) { marcar(c, ruins.indexOf(c) > -1 ? ERROS[c] : ""); });
+    var ruim = aniversarioRuim(); marcarAniversario(ruim ? "Escolha o dia e o mês, ou deixe os dois em branco." : "");
+    if (ruim && (!ruins.length || ruins[0] === "aceite")) ruins.unshift(dados.dia ? "mes" : "dia");
     if (ruins.length) { corpo.querySelector("#pa-" + ruins[0]).focus(); return; }
 
     var pedido = { p_empresa: loja.slug, p_servicos: codigos.slice(), p_profissional: profissional, p_inicio: inicio, p_nome: nome, p_telefone: fone, p_email: email || null, p_aceite: true };
@@ -264,7 +280,11 @@
     function soltar(recado) { ocupado = false; rodape(recado); if (recado) anunciar(recado); }
     rpc("pa_agendar", Object.assign({ p_chave: tentativa.chave }, pedido)).then(function (r) {
       ocupado = false;
-      if (r.ok) return concluir(r, pedido);
+      if (r.ok) {
+        // À parte e sem esperar: se falhar, o horário continua marcado
+        if (loja.pede_aniversario === true && dados.dia && dados.mes) rpc("pa_aniversario", { p_empresa: loja.slug, p_chave: tentativa.chave, p_dia: +dados.dia, p_mes: +dados.mes }).catch(function () {});
+        return concluir(r, pedido);
+      }
       if (ERROS[r.erro]) { soltar(); marcar(r.erro, ERROS[r.erro]); corpo.querySelector("#pa-" + r.erro).focus(); return; }
       if (r.erro === "horario_ocupado") {
         inicio = ""; etapa = "horario"; titulo.textContent = TITULOS.horario; titulo.focus();

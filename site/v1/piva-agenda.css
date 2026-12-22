@@ -79,6 +79,13 @@
 .pa-resumo dt { color: var(--_suave); }
 .pa-resumo dd { font-weight: 600; overflow-wrap: anywhere; }
 .pa-campo { margin-top: 18px !important; }
+.pa-aniversario { min-width: 0; margin-inline: 0; padding: 0; border: 0; }
+.pa-aniversario legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.pa-aniversario > div { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+/* Sem a aparência do aparelho: no iPhone ela deixa o fundo claro com a letra clara. A seta é desenhada aqui, sem imagem. */
+.pa-aniversario select { width: 100%; min-width: 0; min-height: 50px; padding: 10px 34px 10px 14px; border: 1px solid var(--_suave); border-radius: var(--_raio); appearance: none; -webkit-appearance: none; color: var(--_texto); font: inherit;
+  background: linear-gradient(45deg, transparent 50%, currentColor 50%) right 19px center / 6px 6px no-repeat, linear-gradient(135deg, currentColor 50%, transparent 50%) right 13px center / 6px 6px no-repeat, var(--_superficie); }
+.pa-aniversario option { background: var(--_superficie); color: var(--_texto); }
 .pa-campo > label:not(.pa-aceite) { display: block; margin-bottom: 6px; font-weight: 600; }
 .pa-campo [aria-invalid="true"] { border-color: var(--_texto) !important; box-shadow: 0 0 0 1px var(--_texto); }
 .pa-aceite { display: flex; gap: 12px; align-items: flex-start; padding-block: 6px; cursor: pointer; }
