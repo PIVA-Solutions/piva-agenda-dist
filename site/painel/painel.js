@@ -17,6 +17,7 @@
     falha_convite: "Não foi possível gerar o link. Tente de novo.", cliente_nao_encontrado: "Essa ficha mudou. Busque de novo.", despesa_nao_encontrada: "Essa despesa já foi apagada ou mudou.", nascimento: "Confira a data de nascimento.", observacoes_longas: "As observações das duas fichas juntas passam de 1.000 letras. Encurte uma delas antes de unir.",
     nao_disponivel: "Isso não está ligado nesta empresa.", sem_permissao: "Seu acesso não permite essa ação.", falha: "Não foi possível concluir. Tente de novo."
   };
+  var VENCIDO = "Este link expirou ou já foi usado. Peça outro em “Esqueci minha senha”.";
   // "maquina" só existe em registro antigo, de antes de separar crédito e débito
   var FORMAS = { credito: "Crédito", debito: "Débito", pix: "Pix", dinheiro: "Dinheiro", maquina: "Máquina (sem detalhe)", cortesia: "Cortesia", importado: "Importado, sem a forma" };
   montar();
@@ -55,6 +56,16 @@
               <div class="campo"><label for="p-senha">Senha</label><input id="p-senha" name="senha" type="password" autocomplete="current-password"></div>
               <p class="erro" role="alert"></p>
               <button class="botao" type="submit">Entrar</button>
+              <button class="texto" type="button" data-esqueci>Esqueci minha senha</button>
+            </form>
+            <form id="esqueci" class="cartao-form" novalidate hidden>
+              <h1>Esqueci minha senha</h1>
+              <p>Escreva o seu e-mail de acesso. Você recebe um link para criar uma senha nova.</p>
+              <div class="campo"><label for="p-pedido">E-mail</label><input id="p-pedido" name="email" type="email" autocomplete="username" maxlength="254"></div>
+              <p class="erro" role="alert"></p>
+              <p class="alerta ok" role="status" data-pedido hidden></p>
+              <button class="botao" type="submit">Mandar o link</button>
+              <button class="texto" type="button" data-voltar-entrar>Voltar para entrar</button>
             </form>
             <form id="senha" class="cartao-form" novalidate hidden>
               <h1>Crie sua senha</h1>
@@ -123,7 +134,7 @@
       .then(function (r) { if (r.status === 401) throw falha("acesso", r); return r.json(); });
   }
   function dentro(sim) {
-    $("#entrar").hidden = sim; $("#senha").hidden = true; $("[data-dentro]").hidden = !sim; $("[data-entrada]").hidden = sim; document.body.classList.toggle("fora", !sim); $("[data-sair]").hidden = !sim;
+    $("#entrar").hidden = sim; $("#senha").hidden = $("#esqueci").hidden = true; $("[data-dentro]").hidden = !sim; $("[data-entrada]").hidden = sim; document.body.classList.toggle("fora", !sim); $("[data-sair]").hidden = !sim;
     if (sim) return;
     d = null; tela.replaceChildren(); $("[data-abas]").replaceChildren();
     $("[data-seletor]").hidden = $("[data-demo]").hidden = $("[data-suspensa]").hidden = true; $("[data-nome]").hidden = false; $("[data-nome]").textContent = NOME;
@@ -141,6 +152,26 @@
     b.disabled = true;
     token("password", { email: c.email.value.trim(), password: c.senha.value }).then(function () { f.reset(); return entrar(); })
       .catch(function (e) { erro.textContent = e.status === 400 ? "E-mail ou senha não conferem." : e.status === 429 ? "Muitas tentativas. Espere alguns minutos." : "Não foi possível entrar agora. Tente de novo."; }).finally(function () { b.disabled = false; });
+  });
+  // Esqueci minha senha: a resposta é sempre a mesma, para não contar a ninguém quais e-mails têm acesso
+  function pedirSenha(sim) {
+    var de = $(sim ? "#entrar" : "#esqueci"), para = $(sim ? "#esqueci" : "#entrar");
+    para.elements.email.value = de.elements.email.value; $("#entrar .erro").replaceChildren(); $("#esqueci .erro").textContent = ""; $("[data-pedido]").hidden = true;
+    de.hidden = true; para.hidden = false; para.elements.email.focus();
+  }
+  $("[data-esqueci]").addEventListener("click", function () { pedirSenha(true); });
+  $("[data-voltar-entrar]").addEventListener("click", function () { pedirSenha(false); });
+  $("#esqueci").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var f = ev.target, b = $("button", f), erro = $(".erro", f), certo = $("[data-pedido]"), email = f.elements.email.value.trim().toLowerCase();
+    certo.hidden = true; erro.textContent = /^[^@\s<>",;]+@[^@\s<>",;]+\.[a-z]{2,}$/.test(email) ? "" : "Confira o e-mail.";
+    if (erro.textContent) return;
+    b.disabled = true;
+    fetch(URL_API + "/functions/v1/piva-agenda-acessos", { method: "POST", headers: { apikey: CHAVE, "Content-Type": "application/json" }, body: JSON.stringify({ acao: "esqueci", email: email, empresa: CASA.casa || "" }) })
+      .then(function (r) { if (!r.ok) throw falha("esqueci", r); return r.json(); }).then(function (r) {
+        if (!r.ok) { erro.textContent = "Confira o e-mail."; return; }
+        certo.hidden = false; certo.textContent = "Se " + email + " tiver acesso a este painel, o link chega em alguns minutos. Olhe também o spam. O link vale por 1 hora.";
+      }).catch(function () { erro.textContent = "Não foi possível pedir o link agora. Tente de novo."; }).finally(function () { b.disabled = false; });
   });
   // Link de convite ou de nova senha: a sessão chega no endereço, e a pessoa cria a própria senha aqui
   function criarSenha() {
@@ -160,7 +191,7 @@
     b.disabled = true;
     usarConvite().then(function () { return fetch(URL_API + "/auth/v1/user", { method: "PUT", headers: { apikey: CHAVE, Authorization: "Bearer " + sessao.acesso, "Content-Type": "application/json" }, body: JSON.stringify({ password: c.nova.value }) }); })
       .then(function (r) { if (!r.ok) throw falha("senha", r); f.reset(); return entrar(); })
-      .catch(function (e) { erro.textContent = e.status === 422 ? "Escolha uma senha diferente e mais difícil." : e.status === 401 ? "O link expirou. Peça um novo ao administrador." : "Não foi possível salvar a senha. Tente de novo."; })
+      .catch(function (e) { if (e.status === 401) return sair(VENCIDO); erro.textContent = e.status === 422 ? "Escolha uma senha diferente e mais difícil." : "Não foi possível salvar a senha. Tente de novo."; })
       .finally(function () { b.disabled = false; });
   });
   $("[data-sair]").addEventListener("click", function () {
@@ -784,7 +815,7 @@
     var opcoes = [["", "Administrador: vê e muda tudo"]].concat(d.profissionais.map(function (p) { return [p.codigo, "Profissional: " + p.nome + " (só a agenda dele)"]; }));
     return el("section", { class: "grupo", "data-acessos": true }, titulo,
       el("p", null, "Cada pessoa entra com o próprio e-mail e senha. O profissional vê só a própria agenda e o próprio repasse."),
-      novoLink && el("div", { class: "alerta ok" }, el("strong", null, "Acesso criado para " + novoLink.email + "."), caixaLink(novoLink.link, false)),
+      novoLink && el("div", { class: "alerta ok" }, el("strong", null, novoLink.enviado ? "Convite enviado para " + novoLink.email + "." : "Acesso criado para " + novoLink.email + "."), novoLink.enviado && el("p", null, "Se o e-mail não chegar, use o link abaixo."), caixaLink(novoLink.link, false)),
       acessos.map(function (a) {
         var quando = a.eu ? "você" : !a.senha_criada ? "ainda não criou a senha" : a.ultimo_acesso ? "último acesso em " + formato({ day: "2-digit", month: "2-digit", year: "numeric" }, a.ultimo_acesso) : "senha criada";
         var caixa = el("details", { "data-acesso": a.email }, el("summary", null, el("span", null, a.email, el("small", null, (a.papel === "dona" ? "Administrador" : "Profissional: " + a.profissional) + " · " + quando))));
@@ -796,7 +827,7 @@
               var b = this; b.disabled = true;
               funcao({ acao: "link", usuario: a.usuario }).then(function (r) {
                 if (!r.ok) return recado(ERROS[r.erro] || ERROS.falha);
-                var x = $(".link-convite", caixa); if (x) x.remove(); caixa.append(caixaLink(r.link, a.senha_criada)); recado("Link gerado.");
+                var x = $(".link-convite", caixa); if (x) x.remove(); caixa.append(caixaLink(r.link, a.senha_criada)); recado(r.enviado ? "Convite enviado de novo por e-mail. O link também está aqui." : "Link gerado.");
               }).catch(problema).finally(function () { b.disabled = false; });
             } }, a.senha_criada ? "Gerar link para trocar a senha" : "Gerar novo link de convite"),
             el("button", { type: "button", class: "texto perigo", onclick: function () {
@@ -815,8 +846,8 @@
         b.disabled = true; erro.textContent = "";
         funcao({ acao: "convidar", email: email, profissional: c.papel.value || null }).then(function (r) {
           if (!r.ok) { erro.textContent = ERROS[r.erro] || ERROS.falha; return; }
-          novoLink = r.link ? { email: email, link: r.link } : null; acessos = null; desenhar();
-          recado(r.link ? "Acesso criado. Mande o link para a pessoa." : "Acesso dado a " + email + ". Essa pessoa já tem login e entra com a senha dela.");
+          novoLink = r.link ? { email: email, link: r.link, enviado: r.enviado === true } : null; acessos = null; desenhar();
+          recado(r.link ? (r.enviado ? "Convite enviado por e-mail." : "Acesso criado. Mande o link para a pessoa.") : "Acesso dado a " + email + ". Essa pessoa já tem login e entra com a senha dela." + (r.enviado ? " Avisamos por e-mail." : ""));
         }).catch(problema).finally(function () { b.disabled = false; });
       }, "Criar acesso", campo("E-mail da pessoa", "email", { type: "email", autocomplete: "off", maxlength: "254" }), escolha("Acesso", "papel", opcoes, ""))));
   }
@@ -1387,7 +1418,7 @@
     if (chegada.has("access_token") && /^(invite|recovery|signup|magiclink)$/.test(chegada.get("type") || "")) {
       guardar({ access_token: chegada.get("access_token"), refresh_token: chegada.get("refresh_token"), expires_in: +chegada.get("expires_in") || 3600 });
       criarSenha();
-    } else { guardar(null); dentro(false); $("#entrar .erro").textContent = "Este link expirou ou já foi usado. Peça um novo a quem administra o painel."; }
+    } else { guardar(null); dentro(false); $("#entrar .erro").textContent = VENCIDO; }
   } else if (sessao) entrar(); else dentro(false);
   // Voltou para a aba: busca o que entrou de novo, sem apagar o que está sendo digitado
   document.addEventListener("visibilitychange", function () { if (!document.hidden && sessao && d && aba === "agenda" && !tela.querySelector("details[open], .item form")) carregar(); });
